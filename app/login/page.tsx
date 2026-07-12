@@ -4,14 +4,14 @@ import { getCurrentUser } from "@/lib/auth";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { Compass } from "@/components/Compass";
-import { ErrorBanner } from "@/components/ErrorBanner";
+import { ErrorBanner, SuccessBanner } from "@/components/ErrorBanner";
 import { TextInput } from "@/components/FormFields";
 import { PasswordInput } from "@/components/PasswordInput";
 
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; ok?: string }>;
 }) {
   const user = await getCurrentUser();
 
@@ -19,7 +19,7 @@ export default async function LoginPage({
     redirect("/dashboard");
   }
 
-  const { error } = await searchParams;
+  const { error, ok } = await searchParams;
 
   return (
     <main className="mx-auto w-full max-w-sm px-4 py-12 sm:px-0 sm:py-16">
@@ -30,9 +30,15 @@ export default async function LoginPage({
       </div>
       <Card>
         <ErrorBanner message={error} />
+        <SuccessBanner message={ok} />
         <form className="space-y-4" action="/api/auth/login" method="post">
           <TextInput label="Email" name="email" type="email" placeholder="you@example.com" />
           <PasswordInput />
+          <div className="text-right">
+            <Link className="text-sm font-medium text-sea hover:underline" href="/forgot-password">
+              Забыли пароль?
+            </Link>
+          </div>
           <Button className="w-full">Войти</Button>
         </form>
       </Card>
