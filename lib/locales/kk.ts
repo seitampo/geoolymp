@@ -237,7 +237,7 @@ export const kk: Dictionary = {
   "set.modeCollectionHint":
     "Оқушылар өз қарқынымен шешіп, жауаптарын түзете алады.",
   "set.modeOlympiadHint":
-    "Таймері бар бір талпыныс. Сұрақтар басталған соң ашылады, жауаптар автоматты сақталады.",
+    "Таймері бар бір талпыныс. Тапсырмалар басталған соң ашылады, жауаптар автоматты сақталады.",
   "set.createButton": "Жинақ құру",
   "set.trainingBadge": "Олимпиада",
   "set.minShort": "мин",
@@ -441,7 +441,7 @@ export const kk: Dictionary = {
   "setPage.emptyTitle": "Жинақта әзірге тапсырма жоқ",
   "setPage.emptyTeacher": "Топ тапсырмаларын жоғарыдағы форма арқылы қосыңыз.",
   "setPage.emptyStudent": "Мұғалім бұл жинаққа әлі тапсырма қоспаған.",
-  "setPage.taskWord": "Сұрақ",
+  "setPage.taskWord": "Тапсырма",
   "setPage.removeFromSet": "Жинақтан алып тастау",
 
   // Жаттығу беті
@@ -577,7 +577,7 @@ export const kk: Dictionary = {
   "ok.groupCreated": "Топ құрылды. Оқушыларға шақыру кодын жіберіңіз.",
   "ok.materialAdded": "Материал қосылды.",
   "ok.materialDeleted": "Материал жойылды.",
-  "ok.setCreated": "Сабақ жобасы жасалды. Сұрақтар мен материалдар қосыңыз.",
+  "ok.setCreated": "Сабақ жобасы жасалды. Тапсырмалар мен материалдар қосыңыз.",
   "ok.setDeleted": "Сабақ жойылды.",
   "ok.taskCreated": "Тапсырма құрылды.",
   "ok.taskDeleted": "Тапсырма жойылды.",
@@ -633,6 +633,7 @@ export const kk: Dictionary = {
   "ui.removeOption": "Нұсқаны алып тастау",
   "ui.selectCorrect": "Нұсқаның жанындағы дұрыс жауапты белгілеңіз.",
   "ui.continue": "Оқуды жалғастыру",
+  "ui.nextTask": "Келесі тапсырма",
   "ui.joinCompact": "Басқа топқа қосылу",
   "ui.studentSubtitle": "Сабақтарыңыз бен нәтижелеріңіз бір жерде.",
   "ui.teacherSubtitle": "Топтар, тапсырмалар және жұмыстарды тексеру.",

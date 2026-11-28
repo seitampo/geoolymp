@@ -53,7 +53,7 @@ export default async function DashboardPage({
         include: {
           setItems: {
             where: { set: { isPublished: true, trainingMinutes: null } },
-            select: { setId: true },
+            select: { setId: true, set: { select: { title: true } } },
           },
           submissions: {
             where: { studentId: user.id },
@@ -170,10 +170,17 @@ export default async function DashboardPage({
                 {t("ui.continue")}
               </p>
               <h2 className="mt-2 text-lg font-semibold">
-                {ongoing?.set.title ?? nextTask?.title ?? nextGroup.name}
+                {ongoing?.set.title ??
+                  nextTask?.setItems[0]?.set.title ??
+                  nextTask?.title ??
+                  nextGroup.name}
               </h2>
               <p className="mt-1 text-sm text-white/75">
-                {ongoing ? t("ui.trainingHint") : nextGroup?.name}
+                {ongoing
+                  ? t("ui.trainingHint")
+                  : nextTask
+                    ? t("ui.nextTask") + ": " + nextTask.title + " · " + nextGroup.name
+                    : nextGroup?.name}
               </p>
             </div>
             <Link
