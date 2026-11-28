@@ -191,6 +191,8 @@ export const ru = {
   "material.deleteConfirm": "Удалить материал? Это необратимо.",
 
   // Задачи
+  "task.expandAll": "Развернуть все",
+  "task.collapseAll": "Свернуть все",
   "task.library": "Библиотека задач",
   "task.libraryDesc": "Задачи из ваших других групп. «Добавить» создаёт независимую копию в этой группе.",
   "task.libraryEmpty": "В других ваших группах задач пока нет.",

@@ -1,4 +1,6 @@
 import { Review, Submission, Task, User } from "@prisma/client";
+import type { ReactNode } from "react";
+import { CollapsibleTaskCard } from "@/components/CollapsibleTaskCard";
 import { Badge, SubmissionStatusBadge, TaskStatusBadge } from "@/components/Badge";
 import { Button } from "@/components/Button";
 import { cardClasses } from "@/components/Card";
@@ -152,24 +154,45 @@ export async function TaskCard({
   const options = parseTaskOptions(task.options);
   const hasNewResult = !isTeacher && submission?.review != null && submission.review.seenByStudentAt === null;
 
-  return (
-    <article id={`task-${task.id}`} className={`${cardClasses} scroll-mt-20`}>
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <h3 className="font-semibold text-ink">{task.title}</h3>
-        <div className="flex flex-wrap gap-1.5">
-          {hasNewResult && <Badge tone="emerald">{t("taskCard.newResult")}</Badge>}
-          {!isTeacher && (
-            <TaskStatusBadge
-              status={submission?.status ?? null}
-              score={submission?.review?.score ?? null}
-              maxScore={task.maxScore}
-            />
-          )}
-          {isTeacher && inTraining && <Badge tone="amber">{t("taskCard.onlyTraining")}</Badge>}
-          <Badge>{t(enumKey("taskType", task.type))}</Badge>
-          <Badge tone="emerald">{t("taskCard.maxScore")}: {task.maxScore}</Badge>
-        </div>
+  const header = (
+    <div className="flex flex-wrap items-start justify-between gap-2">
+      <h3 className="font-semibold text-ink">{task.title}</h3>
+      <div className="flex flex-wrap gap-1.5">
+        {hasNewResult && <Badge tone="emerald">{t("taskCard.newResult")}</Badge>}
+        {!isTeacher && (
+          <TaskStatusBadge
+            status={submission?.status ?? null}
+            score={submission?.review?.score ?? null}
+            maxScore={task.maxScore}
+          />
+        )}
+        {isTeacher && inTraining && <Badge tone="amber">{t("taskCard.onlyTraining")}</Badge>}
+        <Badge>{t(enumKey("taskType", task.type))}</Badge>
+        <Badge tone="emerald">{t("taskCard.maxScore")}: {task.maxScore}</Badge>
       </div>
+    </div>
+  );
+
+  // Учителю карточка свёрнута: список из десятков задач иначе превращается в бесконечную ленту.
+  const Shell = ({ children }: { children: ReactNode }) =>
+    isTeacher ? (
+      <CollapsibleTaskCard
+        id={`task-${task.id}`}
+        className={`${cardClasses} scroll-mt-20`}
+        summary={header}
+        preview={task.description}
+      >
+        {children}
+      </CollapsibleTaskCard>
+    ) : (
+      <article id={`task-${task.id}`} className={`${cardClasses} scroll-mt-20`}>
+        {header}
+        {children}
+      </article>
+    );
+
+  return (
+    <Shell>
       <p className="mt-2 whitespace-pre-wrap text-sm text-ink-soft">{task.description}</p>
       {task.imagePath && !isMapTask(task.type) && (
         <img
@@ -263,7 +286,7 @@ export async function TaskCard({
           )}
         </div>
       )}
-    </article>
+    </Shell>
   );
 }
 
