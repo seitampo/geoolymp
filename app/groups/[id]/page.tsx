@@ -521,9 +521,9 @@ function TaskFiltersForm({
     <form className="grid gap-3" method="get" action={`/groups/${groupId}`} role="search">
       <input type="hidden" name="tab" value="tasks" />
       {keepStatus && <input type="hidden" name="status" value={keepStatus} />}
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <input
-          className={`${inputClasses} flex-1`}
+          className={`${inputClasses} min-w-full flex-1 sm:min-w-0`}
           type="search"
           name="q"
           defaultValue={query}
