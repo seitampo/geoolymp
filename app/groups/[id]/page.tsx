@@ -285,7 +285,7 @@ export default async function GroupPage({
 
         {!isTeacher && <StudentProgress group={group} viewedMaterialIds={viewedMaterialIds} t={t} />}
 
-        <nav className="mb-6 flex gap-2 overflow-x-auto pb-1" aria-label={t("group.navAria")}>
+        <nav className="mb-6 flex flex-wrap gap-2" aria-label={t("group.navAria")}>
           <TabLink groupId={group.id} tab="materials" activeTab={activeTab} label={t("group.tabMaterials")} />
           <TabLink
             groupId={group.id}
@@ -593,7 +593,7 @@ function TabLink({
 
   return (
     <Link
-      className={`inline-flex items-center whitespace-nowrap rounded-full px-4 py-2 text-sm font-medium transition-colors ${
+      className={`inline-flex items-center whitespace-nowrap rounded-full px-3.5 py-2 text-sm font-medium transition-colors sm:px-4 ${
         isActive
           ? "bg-navy text-white"
           : "border border-line bg-white text-ink-soft hover:border-ink/25 hover:text-ink"

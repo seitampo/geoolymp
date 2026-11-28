@@ -11,25 +11,26 @@ export async function Header({ user }: { user: User }) {
 
   return (
     <header className="sticky top-0 z-10 border-b border-line bg-white/85 backdrop-blur">
-      <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
+      <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-4 py-3 sm:gap-3 sm:px-6">
         <Link
           href="/dashboard"
+          aria-label="Olympic Meridian"
           className="flex shrink-0 items-center gap-2 font-heading text-base font-semibold tracking-tight text-ink"
         >
           <Compass className="h-9 w-9" />
-          Olympic Meridian
+          <span className="hidden sm:inline">Olympic Meridian</span>
         </Link>
-        <div className="flex min-w-0 items-center gap-3 sm:gap-4">
+        <div className="flex min-w-0 items-center gap-2 sm:gap-4">
           {user.role === "STUDENT" && (
             <Link
               href="/achievements"
-              className="hidden shrink-0 text-sm font-medium text-ink-soft transition-colors hover:text-navy sm:inline"
+              className="shrink-0 text-sm font-medium text-ink-soft transition-colors hover:text-navy"
             >
               {t("common.achievements")}
             </Link>
           )}
           <LanguageSwitcher locale={locale} aria={t("lang.aria")} />
-          <div className="min-w-0 text-right leading-tight">
+          <div className="hidden min-w-0 text-right leading-tight sm:block">
             <p className="truncate text-sm font-medium text-ink">{user.name}</p>
             <p className="text-xs text-ink-mute">
               {user.role === "TEACHER" ? t("common.teacher") : t("common.student")}
