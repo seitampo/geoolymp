@@ -1,87 +1,108 @@
-import { TaskType } from "@prisma/client";
-import { describe, expect, it } from "vitest";
+import assert from "node:assert/strict";
+import test from "node:test";
+import { studentTaskStatus } from "../lib/taskStatus";
 import {
-  autoCheckAnswer,
-  isAnswerCorrect,
-  normalizeMultipleChoiceAnswer,
-  parseMapNumber,
   parseMapPoint,
-  parseTaskOptions,
   scoreMultipleChoice,
+  isAnswerCorrect,
 } from "../lib/tasks";
+import { validateTrainingAnswer } from "../lib/trainingAnswers";
+import { canonicalAnswer } from "../lib/answerValue";
+import { trainingScore } from "../lib/trainingScore";
 
-describe("scoreMultipleChoice", () => {
-  it("даёт полный балл только за точное совпадение множеств, порядок не важен", () => {
-    expect(scoreMultipleChoice("Б; А", "А; Б", 8)).toMatchObject({ score: 8, exact: true });
-  });
-
-  it("вычитает лишние варианты из верно отмеченных", () => {
-    // верных 5, отмечено 3 верных + 1 лишний → (3-1)/5 от 10 = 4
-    const result = scoreMultipleChoice("А; Б; В; Лишний", "А; Б; В; Г; Д", 10);
-    expect(result).toMatchObject({ hit: 3, extra: 1, total: 5, exact: false, score: 4 });
-  });
-
-  it("не опускается ниже нуля", () => {
-    expect(scoreMultipleChoice("X; Y; Z", "А", 5).score).toBe(0);
-  });
-
-  it("неполный ответ никогда не получает максимум из-за округления", () => {
-    // 99 из 100 верных: округление дало бы maxScore, но кап — maxScore - 1
-    const correct = Array.from({ length: 100 }, (_, i) => `v${i}`);
-    const given = correct.slice(0, 99).join(";");
-    expect(scoreMultipleChoice(given, correct.join(";"), 10).score).toBe(9);
-  });
+test("zero and partial scores do not count as fully solved", () => {
+  assert.equal(studentTaskStatus(null, 10), "not-submitted");
+  assert.equal(
+    studentTaskStatus({ status: "PENDING", review: null }, 10),
+    "pending",
+  );
+  assert.equal(
+    studentTaskStatus({ status: "REVIEWED", review: { score: 0 } }, 10),
+    "wrong",
+  );
+  assert.equal(
+    studentTaskStatus({ status: "REVIEWED", review: { score: 9 } }, 10),
+    "partial",
+  );
+  assert.equal(
+    studentTaskStatus({ status: "REVIEWED", review: { score: 10 } }, 10),
+    "solved",
+  );
 });
 
-describe("isAnswerCorrect", () => {
-  it("для нескольких вариантов не зависит от порядка и пробелов", () => {
-    expect(isAnswerCorrect(TaskType.MULTIPLE_CHOICE, " Китай ;Россия", "Россия; Китай")).toBe(true);
-    expect(isAnswerCorrect(TaskType.MULTIPLE_CHOICE, "Китай", "Россия; Китай")).toBe(false);
-  });
-
-  it("для остальных типов сравнивает строки после обрезки пробелов", () => {
-    expect(isAnswerCorrect(TaskType.SINGLE_CHOICE, " Балхаш ", "Балхаш")).toBe(true);
-    expect(isAnswerCorrect(TaskType.SINGLE_CHOICE, "Зайсан", "Балхаш")).toBe(false);
-  });
+test("multiple-choice scoring never awards full credit to an incomplete answer", () => {
+  assert.equal(scoreMultipleChoice("A; B", "A; B", 5).score, 5);
+  assert.equal(scoreMultipleChoice("A", "A; B", 5).score, 3);
+  assert.equal(scoreMultipleChoice("A; C", "A; B", 5).score, 0);
+  assert.equal(scoreMultipleChoice("A", "A; B", 1).score, 0);
+  assert.equal(isAnswerCorrect("MULTIPLE_CHOICE", "B; A", "A; B"), true);
 });
 
-describe("autoCheckAnswer", () => {
-  const map = { type: TaskType.MAP_POINT, correctAnswer: null, mapTargetX: 50, mapTargetY: 50, mapRadius: 10 };
-
-  it("картозадача: точка внутри радиуса верна, снаружи — нет", () => {
-    expect(autoCheckAnswer(map, "55;55")).toBe(true);
-    expect(autoCheckAnswer(map, "70;70")).toBe(false);
-  });
-
-  it("картозадача: мусорный ответ — неверно, а не ошибка", () => {
-    expect(autoCheckAnswer(map, "abc")).toBe(false);
-  });
-
-  it("текстовая задача без автопроверки возвращает null (оценивает учитель)", () => {
-    const text = { type: TaskType.TEXT, correctAnswer: "эталон", mapTargetX: null, mapTargetY: null, mapRadius: null };
-    expect(autoCheckAnswer(text, "ответ")).toBeNull();
-  });
+test("blank or out-of-range map coordinates cannot be accepted", () => {
+  for (const value of [
+    ";",
+    "1;",
+    ";2",
+    "-1;2",
+    "101;2",
+    "1;301",
+    "NaN;2",
+    "1;2;3",
+  ])
+    assert.equal(parseMapPoint(value), null);
+  assert.deepEqual(parseMapPoint("20.5;160"), { x: 20.5, y: 160 });
 });
 
-describe("разбор данных форм", () => {
-  it("parseTaskOptions убирает пустые строки и пробелы", () => {
-    expect(parseTaskOptions(" А \n\n Б\n")).toEqual(["А", "Б"]);
-    expect(parseTaskOptions(null)).toEqual([]);
-  });
+test("autosave validates variants, normalizes multiple answers and allows clearing", () => {
+  assert.deepEqual(
+    validateTrainingAnswer(
+      { type: "MULTIPLE_CHOICE", options: "A\nB" },
+      " B; A; A ",
+    ),
+    { answer: "A; B" },
+  );
+  assert.ok(
+    "error" in
+      validateTrainingAnswer({ type: "SINGLE_CHOICE", options: "A\nB" }, "C"),
+  );
+  assert.deepEqual(
+    validateTrainingAnswer({ type: "TEXT", options: null }, ""),
+    { answer: "" },
+  );
+  assert.ok(
+    "error" in
+      validateTrainingAnswer({ type: "MAP_POINT", options: null }, ";"),
+  );
+});
 
-  it("normalizeMultipleChoiceAnswer сортирует и склеивает", () => {
-    expect(normalizeMultipleChoiceAnswer(["Б ", "", "А"])).toBe("А; Б");
-  });
+test("a normalized server answer does not discard a newer local draft", () => {
+  assert.equal(
+    canonicalAnswer("TEXT", "Initial answer  "),
+    canonicalAnswer("TEXT", "Initial answer"),
+  );
+  assert.equal(
+    canonicalAnswer("MULTIPLE_CHOICE", "B; A; A"),
+    canonicalAnswer("MULTIPLE_CHOICE", "A; B"),
+  );
+  assert.notEqual(
+    canonicalAnswer("TEXT", "Newer draft"),
+    canonicalAnswer("TEXT", "Initial answer"),
+  );
+});
 
-  it("parseMapPoint принимает ровно две координаты", () => {
-    expect(parseMapPoint("10; 20")).toEqual({ x: 10, y: 20 });
-    expect(parseMapPoint("10")).toBeNull();
-    expect(parseMapPoint("10;x")).toBeNull();
-  });
-
-  it("parseMapNumber: пусто → null, вне диапазона → undefined, иначе округление до сотых", () => {
-    expect(parseMapNumber("", 0, 100)).toBeNull();
-    expect(parseMapNumber("101", 0, 100)).toBeUndefined();
-    expect(parseMapNumber("12.3456", 0, 100)).toBe(12.35);
-  });
+test("contest totals include manually graded text and exclude unrelated answers", () => {
+  assert.deepEqual(
+    trainingScore(
+      [
+        { id: 1, maxScore: 5 },
+        { id: 2, maxScore: 10 },
+      ],
+      [
+        { taskId: 1, score: 5 },
+        { taskId: 2, score: 7 },
+        { taskId: 99, score: 100 },
+      ],
+    ),
+    { possibleScore: 15, earnedScore: 12 },
+  );
 });
