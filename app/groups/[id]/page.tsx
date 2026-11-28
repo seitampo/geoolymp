@@ -28,6 +28,7 @@ import {
   TextArea,
   TextInput,
 } from "@/components/FormFields";
+import { AutoSubmitForm } from "@/components/AutoSubmitForm";
 import { Header } from "@/components/Header";
 import { TaskWorkspace } from "@/components/TaskWorkspace";
 import { studentTaskStatus, type StudentTaskStatus } from "@/lib/taskStatus";
@@ -1411,7 +1412,7 @@ function SubmissionsTab({
                 ? "border-navy bg-navy text-white"
                 : "border-line bg-white text-ink-soft hover:border-ink/25 hover:text-ink"
             }`}
-            href={`/groups/${groupId}?tab=submissions${chip.value === "pending" ? "&filter=pending" : ""}`}
+            href={`/groups/${groupId}?tab=submissions&filter=${chip.value}`}
             aria-current={isActive ? "true" : undefined}
           >
             {chip.label}
@@ -1422,16 +1423,11 @@ function SubmissionsTab({
   );
 
   // Сортировка — обычная GET-форма: работает без JS и сохраняет текущий фильтр.
+  // Выбор сортировки применяется сразу; кнопка нужна только без JS.
   const sortForm = (
-    <form
-      className="flex items-end gap-2"
-      method="get"
-      action={`/groups/${groupId}`}
-    >
+    <AutoSubmitForm className="flex items-end gap-2" action={`/groups/${groupId}`}>
       <input type="hidden" name="tab" value="submissions" />
-      {reviewFilter === "pending" && (
-        <input type="hidden" name="filter" value="pending" />
-      )}
+      <input type="hidden" name="filter" value={reviewFilter} />
       <div className="w-56">
         <SelectField
           label={t("sort.label")}
@@ -1443,10 +1439,12 @@ function SubmissionsTab({
           }))}
         />
       </div>
-      <Button variant="secondary" className="shrink-0">
-        {t("action.apply")}
-      </Button>
-    </form>
+      <noscript>
+        <Button variant="secondary" className="shrink-0">
+          {t("action.apply")}
+        </Button>
+      </noscript>
+    </AutoSubmitForm>
   );
 
   if (reviewFilter === "pending") {
