@@ -28,6 +28,14 @@ export async function Header({ user }: { user: User }) {
               {t("common.achievements")}
             </Link>
           )}
+          {user.role === "STUDENT" && (
+            <Link
+              href="/profile"
+              className="hidden shrink-0 text-sm font-medium text-ink-soft transition-colors hover:text-navy sm:inline"
+            >
+              {t("profile.view")}
+            </Link>
+          )}
           <LanguageSwitcher locale={locale} aria={t("lang.aria")} />
           <div className="hidden min-w-0 text-right leading-tight md:block">
             <p className="truncate text-sm font-medium text-ink">{user.name}</p>
