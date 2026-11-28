@@ -47,6 +47,18 @@ export default async function DashboardPage({
       : [],
   );
 
+  // Учителю — сколько решений ждёт проверки в каждой группе.
+  const pendingByGroup = new Map<number, number>();
+  if (user.role === "TEACHER" && groups.length > 0) {
+    const pending = await prisma.submission.findMany({
+      where: { status: "PENDING", task: { group: { teacherId: user.id } } },
+      select: { task: { select: { groupId: true } } },
+    });
+    for (const entry of pending) {
+      pendingByGroup.set(entry.task.groupId, (pendingByGroup.get(entry.task.groupId) ?? 0) + 1);
+    }
+  }
+
   // Достижения ученика: начисляем недостающие значки и показываем сводку с пометкой новых.
   let achievements: { earnedCount: number; unseenCount: number; streak: number } | null = null;
   if (user.role === "STUDENT") {
@@ -59,6 +71,45 @@ export default async function DashboardPage({
     achievements = { earnedCount, unseenCount, streak: stats.currentStreak };
   }
 
+  // Форма «Создать группу» / «Вступить в группу».
+  const joinOrCreate = (() => {
+    const hasGroups = groups.length > 0;
+    const summaryClasses =
+      "inline-flex cursor-pointer list-none items-center gap-2 rounded-md border border-ink/25 bg-white px-4 py-2 text-sm font-medium text-ink transition-colors hover:border-ink/50 hover:bg-paper [&::-webkit-details-marker]:hidden";
+    const title = user.role === "TEACHER" ? t("dashboard.createGroup") : t("dashboard.joinGroup");
+    const form =
+      user.role === "TEACHER" ? (
+        <form className="mt-4 grid gap-4" action="/api/groups" method="post">
+          <TextInput label={t("dashboard.groupName")} name="name" placeholder={t("dashboard.groupNamePlaceholder")} />
+          <TextArea label={t("dashboard.groupDesc")} name="description" placeholder={t("dashboard.groupDescPlaceholder")} />
+          <Button className="w-fit">{t("dashboard.createGroup")}</Button>
+        </form>
+      ) : (
+        <form className="mt-4 flex max-w-md flex-col gap-2 sm:flex-row" action="/api/groups/join" method="post">
+          <input
+            className={`flex-1 ${inputClasses}`}
+            name="inviteCode"
+            placeholder={t("dashboard.joinCodePlaceholder")}
+            required
+          />
+          <Button className="shrink-0">{t("dashboard.join")}</Button>
+        </form>
+      );
+
+    // Когда группы уже есть, форма уходит вниз и сворачивается: сначала то, ради чего пришли.
+    return hasGroups ? (
+      <details className={`${cardClasses} mt-8`} open={Boolean(error)}>
+        <summary className={summaryClasses}>+ {title}</summary>
+        {form}
+      </details>
+    ) : (
+      <section className={`${cardClasses} mb-8`}>
+        <h2 className="text-base font-semibold text-ink">{title}</h2>
+        {form}
+      </section>
+    );
+  })();
+
   return (
     <>
       <Header user={user} />
@@ -67,29 +118,7 @@ export default async function DashboardPage({
         <ErrorBanner message={error} />
         <SuccessBanner message={ok} />
 
-        {user.role === "TEACHER" ? (
-          <section className={`${cardClasses} mb-8`}>
-            <h2 className="mb-4 text-base font-semibold text-ink">{t("dashboard.createGroup")}</h2>
-            <form className="grid gap-4" action="/api/groups" method="post">
-              <TextInput label={t("dashboard.groupName")} name="name" placeholder={t("dashboard.groupNamePlaceholder")} />
-              <TextArea label={t("dashboard.groupDesc")} name="description" placeholder={t("dashboard.groupDescPlaceholder")} />
-              <Button className="w-fit">{t("dashboard.createGroup")}</Button>
-            </form>
-          </section>
-        ) : (
-          <section className={`${cardClasses} mb-8`}>
-            <h2 className="mb-4 text-base font-semibold text-ink">{t("dashboard.joinGroup")}</h2>
-            <form className="flex max-w-md flex-col gap-2 sm:flex-row" action="/api/groups/join" method="post">
-              <input
-                className={`flex-1 ${inputClasses}`}
-                name="inviteCode"
-                placeholder={t("dashboard.joinCodePlaceholder")}
-                required
-              />
-              <Button className="shrink-0">{t("dashboard.join")}</Button>
-            </form>
-          </section>
-        )}
+        {groups.length === 0 && joinOrCreate}
 
         {achievements && (
           <Link
@@ -126,6 +155,11 @@ export default async function DashboardPage({
                 <div className="flex items-start justify-between gap-2">
                   <h2 className="font-semibold text-ink">{group.name}</h2>
                   {groupsWithNewResults.has(group.id) && <Badge tone="emerald">{t("dashboard.newResult")}</Badge>}
+                  {(pendingByGroup.get(group.id) ?? 0) > 0 && (
+                    <Badge tone="amber">
+                      {t("dashboard.toReview")}: {pendingByGroup.get(group.id)}
+                    </Badge>
+                  )}
                 </div>
                 <p className="mt-1 text-sm text-ink-soft">{group.description}</p>
                 {user.role === "TEACHER" && (
@@ -146,6 +180,8 @@ export default async function DashboardPage({
             }
           />
         )}
+
+        {groups.length > 0 && joinOrCreate}
       </main>
     </>
   );

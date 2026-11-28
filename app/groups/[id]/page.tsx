@@ -8,6 +8,7 @@ import { EmptyState } from "@/components/EmptyState";
 import { CopyButton } from "@/components/CopyButton";
 import { ErrorBanner, SuccessBanner } from "@/components/ErrorBanner";
 import { FileInput, inputClasses, SelectField, TextArea, TextInput } from "@/components/FormFields";
+import { AutoSubmitForm } from "@/components/AutoSubmitForm";
 import { Header } from "@/components/Header";
 import { mapEditorLabels, setModeLabels, taskFieldsLabels } from "@/lib/mapLabels";
 import { SetModeFields } from "@/components/SetModeFields";
@@ -74,6 +75,10 @@ const taskFilters: { value: TaskFilter; key: TranslationKey }[] = [
   { value: "pending", key: "filter.pending" },
   { value: "solved", key: "filter.solved" },
 ];
+
+/** Заголовок раскрывающейся формы «Создать…» — выглядит как кнопка, а не как текст. */
+const createSummaryClasses =
+  "inline-flex cursor-pointer list-none items-center gap-2 rounded-md bg-navy px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-navy-deep [&::-webkit-details-marker]:hidden";
 
 /** Ключ перевода для значения enum (тип задачи, статус, уровень, тип материала). */
 function enumKey(prefix: string, value: string): TranslationKey {
@@ -224,6 +229,9 @@ export default async function GroupPage({
         ).map((view) => view.materialId),
   );
 
+  const setProgress =
+    !isTeacher && activeTab === "sets" ? await getStudentSetProgress(group, user.id) : new Map<number, SetProgress>();
+
   // Непросмотренные результаты проверки — пометки «Новый результат» и точка на вкладке.
   const hasUnseenResults =
     !isTeacher &&
@@ -324,7 +332,7 @@ export default async function GroupPage({
             t={t}
           />
         )}
-        {activeTab === "sets" && <SetsTab group={group} isTeacher={isTeacher} t={t} />}
+        {activeTab === "sets" && <SetsTab group={group} isTeacher={isTeacher} setProgress={setProgress} t={t} />}
         {activeTab === "submissions" && isTeacher && (
           <SubmissionsTab
             submissions={sortedSubmissions}
@@ -644,7 +652,7 @@ function MaterialsTab({
       )}
       {isTeacher && (
         <details className={cardClasses}>
-          <summary className="cursor-pointer font-heading text-[15px] font-semibold text-ink transition-colors hover:text-navy">
+          <summary className={createSummaryClasses}>
             {t("material.add")}
           </summary>
           <form
@@ -905,7 +913,7 @@ function TasksTab({
       )}
       {isTeacher && (
         <details className={cardClasses}>
-          <summary className="cursor-pointer font-heading text-[15px] font-semibold text-ink transition-colors hover:text-navy">
+          <summary className={createSummaryClasses}>
             {t("task.create")}
           </summary>
           <form
@@ -954,13 +962,77 @@ function TasksTab({
   );
 }
 
+/** Прогресс ученика по подборке: для карточки на вкладке «Подборки». */
+type SetProgress = { status: "none" | "ongoing" | "done"; solved: number; total: number };
+
+/**
+ * Сборник: «решено» — задача с проверенным решением на балл > 0 (как на странице подборки).
+ * Олимпиада: не начата / идёт попытка / попытка завершена.
+ */
+async function getStudentSetProgress(group: GroupForPage, studentId: number) {
+  const progress = new Map<number, SetProgress>();
+  if (group.taskSets.length === 0) {
+    return progress;
+  }
+
+  const [items, submissions, attempts, quarantined] = await Promise.all([
+    prisma.taskSetItem.findMany({ where: { set: { groupId: group.id } }, select: { setId: true, taskId: true } }),
+    prisma.submission.findMany({
+      where: { studentId, task: { groupId: group.id } },
+      select: { taskId: true, review: { select: { score: true } } },
+    }),
+    prisma.trainingAttempt.findMany({
+      where: { studentId, set: { groupId: group.id } },
+      select: { setId: true, finishedAt: true },
+    }),
+    getTrainingTaskIds(group.id),
+  ]);
+  const solvedTaskIds = new Set(
+    submissions.filter((entry) => entry.review && entry.review.score > 0).map((entry) => entry.taskId),
+  );
+
+  for (const set of group.taskSets) {
+    if (set.trainingMinutes !== null) {
+      const attempt = attempts.find((entry) => entry.setId === set.id);
+      progress.set(set.id, {
+        status: !attempt ? "none" : attempt.finishedAt ? "done" : "ongoing",
+        solved: 0,
+        total: set._count.items,
+      });
+      continue;
+    }
+
+    const taskIds = items
+      .filter((item) => item.setId === set.id && !quarantined.has(item.taskId))
+      .map((item) => item.taskId);
+    const solved = taskIds.filter((taskId) => solvedTaskIds.has(taskId)).length;
+    progress.set(set.id, {
+      status: taskIds.length > 0 && solved === taskIds.length ? "done" : solved > 0 ? "ongoing" : "none",
+      solved,
+      total: taskIds.length,
+    });
+  }
+
+  return progress;
+}
+
 /** Тематические подборки задач группы. */
-function SetsTab({ group, isTeacher, t }: { group: GroupForPage; isTeacher: boolean; t: TFunction }) {
+function SetsTab({
+  group,
+  isTeacher,
+  setProgress,
+  t,
+}: {
+  group: GroupForPage;
+  isTeacher: boolean;
+  setProgress: Map<number, SetProgress>;
+  t: TFunction;
+}) {
   return (
     <section className="space-y-5">
       {isTeacher && (
         <details className={cardClasses}>
-          <summary className="cursor-pointer font-heading text-[15px] font-semibold text-ink transition-colors hover:text-navy">
+          <summary className={createSummaryClasses}>
             {t("set.create")}
           </summary>
           <form className="mt-4 grid gap-4" action={`/api/groups/${group.id}/sets`} method="post">
@@ -983,10 +1055,12 @@ function SetsTab({ group, isTeacher, t }: { group: GroupForPage; isTeacher: bool
               <div className="flex items-start justify-between gap-2">
                 <h3 className="font-semibold text-ink">{set.title}</h3>
                 <div className="flex flex-wrap justify-end gap-1.5">
-                  {set.trainingMinutes !== null && (
+                  {set.trainingMinutes !== null ? (
                     <Badge tone="amber">
-                      {t("set.trainingBadge")} · {set.trainingMinutes} {t("set.minShort")}
+                      {t("set.modeOlympiad")} · {set.trainingMinutes} {t("set.minShort")}
                     </Badge>
+                  ) : (
+                    <Badge tone="gray">{t("set.modeCollection")}</Badge>
                   )}
                   <Badge tone="emerald">
                     {t("set.tasksBadge")}: {set._count.items}
@@ -994,6 +1068,28 @@ function SetsTab({ group, isTeacher, t }: { group: GroupForPage; isTeacher: bool
                 </div>
               </div>
               <p className="mt-1 text-sm text-ink-soft">{set.description}</p>
+              {(() => {
+                const progress = setProgress.get(set.id);
+                if (!progress) {
+                  return null;
+                }
+                return (
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    {progress.status === "done" ? (
+                      <Badge tone="green">{t("set.statusDone")}</Badge>
+                    ) : progress.status === "ongoing" ? (
+                      <Badge tone="amber">{t("set.statusOngoing")}</Badge>
+                    ) : (
+                      <Badge tone="gray">{t("set.statusNone")}</Badge>
+                    )}
+                    {set.trainingMinutes === null && progress.total > 0 && (
+                      <span className="text-xs text-ink-mute">
+                        {t("setPage.solvedOf")} {progress.solved} {t("stats.of")} {progress.total}
+                      </span>
+                    )}
+                  </div>
+                );
+              })()}
             </Link>
           ))}
         </div>
@@ -1054,7 +1150,7 @@ function SubmissionsTab({
 
   // Сортировка — обычная GET-форма: работает без JS и сохраняет текущий фильтр.
   const sortForm = (
-    <form className="flex items-end gap-2" method="get" action={`/groups/${groupId}`}>
+    <AutoSubmitForm className="flex items-end gap-2" action={`/groups/${groupId}`}>
       <input type="hidden" name="tab" value="submissions" />
       {reviewFilter === "pending" && <input type="hidden" name="filter" value="pending" />}
       <div className="w-56">
@@ -1065,10 +1161,12 @@ function SubmissionsTab({
           options={submissionSorts.map((item) => ({ value: item.value, label: t(item.key) }))}
         />
       </div>
-      <Button variant="secondary" className="shrink-0">
-        {t("action.apply")}
-      </Button>
-    </form>
+      <noscript>
+        <Button variant="secondary" className="shrink-0">
+          {t("action.apply")}
+        </Button>
+      </noscript>
+    </AutoSubmitForm>
   );
 
   if (reviewFilter === "pending") {
