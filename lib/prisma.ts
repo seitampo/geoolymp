@@ -9,7 +9,7 @@ const RETRY_DELAY_MS = 1500;
  * поэтому повтор безопасен и для записи.
  */
 function createClient() {
-  return new PrismaClient({ log: ["error", "warn"] }).$extends({
+  return new PrismaClient({ log: process.env.PRISMA_QUERY_LOG ? ["query", "error", "warn"] : ["error", "warn"] }).$extends({
     query: {
       async $allOperations({ args, query }) {
         for (let attempt = 0; ; attempt++) {

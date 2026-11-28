@@ -27,48 +27,48 @@ export default async function DashboardPage({
   const { error, ok } = await searchParams;
   const t = await getT();
 
-  const groups =
-    user.role === "TEACHER"
-      ? await prisma.group.findMany({ where: { teacherId: user.id }, orderBy: { id: "desc" } })
-      : await prisma.group.findMany({
-          where: { memberships: { some: { userId: user.id } } },
-          orderBy: { id: "desc" },
-        });
-
-  // Группы с непросмотренными результатами проверки — для пометки «Новый результат».
-  const groupsWithNewResults = new Set(
-    user.role === "STUDENT"
-      ? (
-          await prisma.review.findMany({
-            where: { seenByStudentAt: null, submission: { studentId: user.id } },
-            select: { submission: { select: { task: { select: { groupId: true } } } } },
-          })
-        ).map((review) => review.submission.task.groupId)
-      : [],
-  );
-
-  // Учителю — сколько решений ждёт проверки в каждой группе.
-  const pendingByGroup = new Map<number, number>();
-  if (user.role === "TEACHER" && groups.length > 0) {
-    const pending = await prisma.submission.findMany({
-      where: { status: "PENDING", task: { group: { teacherId: user.id } } },
-      select: { task: { select: { groupId: true } } },
-    });
-    for (const entry of pending) {
-      pendingByGroup.set(entry.task.groupId, (pendingByGroup.get(entry.task.groupId) ?? 0) + 1);
-    }
-  }
+  const isTeacher = user.role === "TEACHER";
 
   // Достижения ученика: начисляем недостающие значки и показываем сводку с пометкой новых.
-  let achievements: { earnedCount: number; unseenCount: number; streak: number } | null = null;
-  if (user.role === "STUDENT") {
-    const stats = await computeAchievementStats(user.id);
-    await awardEarnedBadges(user.id, stats);
+  async function loadAchievements() {
+    const stats = await computeAchievementStats(user!.id);
+    await awardEarnedBadges(user!.id, stats);
     const [earnedCount, unseenCount] = await Promise.all([
-      prisma.earnedBadge.count({ where: { userId: user.id } }),
-      prisma.earnedBadge.count({ where: { userId: user.id, seenAt: null } }),
+      prisma.earnedBadge.count({ where: { userId: user!.id } }),
+      prisma.earnedBadge.count({ where: { userId: user!.id, seenAt: null } }),
     ]);
-    achievements = { earnedCount, unseenCount, streak: stats.currentStreak };
+    return { earnedCount, unseenCount, streak: stats.currentStreak };
+  }
+
+  // Независимые запросы идут одновременно: каждый — отдельный заход к базе (~100 мс).
+  const [groups, newResultRows, pendingRows, achievements] = await Promise.all([
+    isTeacher
+      ? prisma.group.findMany({ where: { teacherId: user.id }, orderBy: { id: "desc" } })
+      : prisma.group.findMany({
+          where: { memberships: { some: { userId: user.id } } },
+          orderBy: { id: "desc" },
+        }),
+    // Группы с непросмотренными результатами проверки — для пометки «Новый результат».
+    isTeacher
+      ? Promise.resolve([])
+      : prisma.review.findMany({
+          where: { seenByStudentAt: null, submission: { studentId: user.id } },
+          select: { submission: { select: { task: { select: { groupId: true } } } } },
+        }),
+    // Учителю — сколько решений ждёт проверки в каждой группе.
+    isTeacher
+      ? prisma.submission.findMany({
+          where: { status: "PENDING", task: { group: { teacherId: user.id } } },
+          select: { task: { select: { groupId: true } } },
+        })
+      : Promise.resolve([]),
+    isTeacher ? Promise.resolve(null) : loadAchievements(),
+  ]);
+
+  const groupsWithNewResults = new Set(newResultRows.map((review) => review.submission.task.groupId));
+  const pendingByGroup = new Map<number, number>();
+  for (const entry of pendingRows) {
+    pendingByGroup.set(entry.task.groupId, (pendingByGroup.get(entry.task.groupId) ?? 0) + 1);
   }
 
   // Форма «Создать группу» / «Вступить в группу».
