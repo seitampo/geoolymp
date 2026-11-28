@@ -173,159 +173,205 @@ export default async function GroupPage({
   const submissionSort = getSubmissionSort(sort);
   const groupId = parseEntityId(id);
 
-  if (groupId === null || !(await canOpenGroup(user.id, groupId))) {
+  if (groupId === null) {
     notFound();
   }
 
-  if (user.role === "TEACHER" && tab === "tasks")
-    redirect("/tasks?groupId=" + groupId);
+  const isTeacher = user.role === "TEACHER";
   const activeTab = getActiveTab(tab, user.role);
-  const group = await prisma.group.findUnique({
-    where: { id: groupId },
+
+  // Грузим только то, что нужно текущей вкладке. Каждый запрос к Neon — ~100 мс, а раньше
+  // любая вкладка тянула материалы, задачи, всех участников и все занятия (23 запроса).
+  const needMaterials = activeTab === "materials";
+  const needTasks = activeTab === "tasks";
+  const needMembers = activeTab === "members";
+
+  // Доступ проверяем прямо в WHERE (учитель группы или участник) — отдельный запрос не нужен.
+  const rawGroup = await prisma.group.findFirst({
+    where: {
+      id: groupId,
+      OR: [{ teacherId: user.id }, { memberships: { some: { userId: user.id } } }],
+    },
     include: {
-      materials: {
-        where: user.role === "STUDENT" ? { isPublished: true } : undefined,
-        orderBy: { uploadedAt: "desc" },
-      },
-      tasks: {
-        orderBy: { id: "asc" },
-        // Тренировочные задачи для ученика существуют только внутри тренировки.
-        where:
-          user.role === "STUDENT"
-            ? {
-                AND: [
-                  notInTrainingSetFilter,
-                  publishedTaskWhere(),
-                  ...(activeTab === "tasks"
-                    ? [{ setItems: { none: {} } }]
-                    : []),
-                ],
-              }
-            : undefined,
-        include: {
-          submissions: {
-            where: user.role === "STUDENT" ? { studentId: user.id } : undefined,
-            include: { review: true, student: true },
-          },
-        },
-      },
-      taskSets: {
-        where: user.role === "STUDENT" ? { isPublished: true } : undefined,
-        orderBy: { id: "asc" },
-        include: { _count: { select: { items: true } } },
-      },
-      memberships: {
-        include: {
-          user: {
+      materials: needMaterials
+        ? {
+            where: user.role === "STUDENT" ? { isPublished: true } : undefined,
+            orderBy: { uploadedAt: "desc" },
+          }
+        : false,
+      tasks: needTasks
+        ? {
+            orderBy: { id: "asc" },
+            // Тренировочные задачи для ученика существуют только внутри тренировки.
+            where:
+              user.role === "STUDENT"
+                ? {
+                    AND: [
+                      notInTrainingSetFilter,
+                      publishedTaskWhere(),
+                      { setItems: { none: {} } },
+                    ],
+                  }
+                : undefined,
             include: {
               submissions: {
-                where: { task: { groupId }, status: "REVIEWED" },
+                where: user.role === "STUDENT" ? { studentId: user.id } : undefined,
                 include: { review: true },
               },
             },
-          },
-        },
-      },
+          }
+        : false,
+      memberships: needMembers
+        ? {
+            include: {
+              user: {
+                select: {
+                  id: true,
+                  name: true,
+                  submissions: {
+                    where: { task: { groupId }, status: "REVIEWED" },
+                    select: { review: { select: { score: true } } },
+                  },
+                },
+              },
+            },
+          }
+        : false,
     },
   });
 
-  if (!group) {
+  if (!rawGroup) {
     notFound();
   }
 
+  if (isTeacher && tab === "tasks") redirect("/tasks?groupId=" + groupId);
+
+  // Поля, которые вкладке не нужны, остаются пустыми (см. needMaterials/needTasks/needMembers).
+  const group = {
+    ...rawGroup,
+    materials: rawGroup.materials ?? [],
+    tasks: rawGroup.tasks ?? [],
+    taskSets: [],
+    memberships: rawGroup.memberships ?? [],
+  } as unknown as GroupForPage;
+
   const lessonText = await getLessonText();
-  const lessons = await prisma.taskSet.findMany({
-    where: {
-      groupId,
-      ...(user.role === "STUDENT" ? { isPublished: true } : {}),
-    },
-    include: lessonInclude,
-    orderBy: { id: "desc" },
-  });
-  const summaries = lessons.map((lesson) =>
-    summarizeLesson(
-      lesson,
-      group.memberships.map((member) => member.userId),
-      user.id,
-    ),
-  );
-  const timedPending = lessons.flatMap((lesson) =>
-    lesson.attempts
-      .filter(
-        (attempt) =>
-          attempt.finishedAt &&
-          attempt.answers.some((answer) => answer.isCorrect === null),
-      )
-      .map((attempt) => ({ lesson, attempt })),
-  );
-  const inboxCount =
-    timedPending.reduce(
-      (sum, row) =>
-        sum +
-        row.attempt.answers.filter((answer) => answer.isCorrect === null)
-          .length,
-      0,
-    ) +
-    (await prisma.submission.count({
-      where: { task: { groupId }, status: "PENDING" },
-    }));
-  // Полный список решений нужен только на вкладке «Решения» у учителя — не грузим его зря.
-  const allSubmissions =
-    user.role === "TEACHER" && activeTab === "submissions"
-      ? await prisma.submission.findMany({
+
+  // Независимые запросы идут одновременно, а не по очереди.
+  const [
+    lessons,
+    lessonMemberIds,
+    hasLegacyTasks,
+    inboxCount,
+    timedPending,
+    allSubmissions,
+    teacherGroups,
+    viewedMaterialIds,
+    membersCount,
+  ] = await Promise.all([
+    activeTab === "sets"
+      ? prisma.taskSet.findMany({
+          where: {
+            groupId,
+            ...(user.role === "STUDENT" ? { isPublished: true } : {}),
+          },
+          include: lessonInclude,
+          orderBy: { id: "desc" },
+        })
+      : Promise.resolve([]),
+    // Для сводок занятий нужны только id учеников.
+    activeTab === "sets"
+      ? prisma.membership
+          .findMany({ where: { groupId }, select: { userId: true } })
+          .then((rows) => rows.map((row) => row.userId))
+      : Promise.resolve([] as number[]),
+    // Ссылка «Практика вне занятий» нужна ученику, только если есть задачи вне опубликованных занятий.
+    !isTeacher && activeTab === "sets"
+      ? prisma.task
+          .findFirst({
+            where: {
+              groupId,
+              AND: [
+                notInTrainingSetFilter,
+                publishedTaskWhere(),
+                { setItems: { none: { set: { groupId, isPublished: true } } } },
+              ],
+            },
+            select: { id: true },
+          })
+          .then((task) => task !== null)
+      : Promise.resolve(false),
+    // Счётчик на вкладке «На проверку» виден только учителю.
+    isTeacher
+      ? Promise.all([
+          prisma.trainingAnswer.count({
+            where: {
+              isCorrect: null,
+              attempt: { finishedAt: { not: null }, set: { groupId } },
+            },
+          }),
+          prisma.submission.count({
+            where: { task: { groupId }, status: "PENDING" },
+          }),
+        ]).then(([answers, submissions]) => answers + submissions)
+      : Promise.resolve(0),
+    // Олимпиады на время, где есть ответы без оценки, — список на вкладке «На проверку».
+    isTeacher && activeTab === "submissions"
+      ? prisma.trainingAttempt.findMany({
+          where: {
+            finishedAt: { not: null },
+            set: { groupId },
+            answers: { some: { isCorrect: null } },
+          },
+          select: {
+            id: true,
+            studentId: true,
+            student: { select: { name: true } },
+            set: { select: { id: true, title: true } },
+            answers: { where: { isCorrect: null }, select: { id: true } },
+          },
+          orderBy: [{ set: { id: "desc" } }, { startedAt: "desc" }],
+        })
+      : Promise.resolve([]),
+    // Полный список решений нужен только на вкладке «Решения» у учителя — не грузим его зря.
+    isTeacher && activeTab === "submissions"
+      ? prisma.submission.findMany({
           where: { task: { groupId } },
           include: { student: true, task: true, review: true },
           orderBy: { id: "desc" },
         })
-      : [];
-  const sortedSubmissions = sortSubmissions(allSubmissions, submissionSort);
-
-  const isTeacher = user.role === "TEACHER";
-
-  // Все группы учителя — для выбора, куда копировать задачу или материал.
-  const teacherGroups: TeacherGroupOption[] = isTeacher
-    ? await prisma.group.findMany({
-        where: { teacherId: user.id },
-        select: { id: true, name: true },
-        orderBy: { name: "asc" },
-      })
-    : [];
-
-  // Задачи, занятые в тренировочных подборках, — учителю показываем бейдж-предупреждение.
-  const trainingTaskIds =
-    isTeacher && activeTab === "tasks"
-      ? await getTrainingTaskIds(groupId)
-      : new Set<number>();
-
-  // Библиотека: задачи учителя из других его групп — для переиспользования копией.
-  const libraryTasks: LibraryTask[] =
-    isTeacher && activeTab === "tasks"
-      ? await prisma.task.findMany({
-          where: { group: { teacherId: user.id }, groupId: { not: groupId } },
-          include: { group: { select: { name: true } } },
-          orderBy: { id: "desc" },
+      : Promise.resolve([] as SubmissionForTeacher[]),
+    // Все группы учителя — для выбора, куда копировать материал.
+    isTeacher && needMaterials
+      ? prisma.group.findMany({
+          where: { teacherId: user.id },
+          select: { id: true, name: true },
+          orderBy: { name: "asc" },
         })
-      : [];
-
-  // Изученные материалы ученика — для полосок прогресса и отметок «Изучено».
-  const viewedMaterialIds = new Set(
-    isTeacher
-      ? []
-      : (
-          await prisma.materialView.findMany({
+      : Promise.resolve([] as TeacherGroupOption[]),
+    // Изученные материалы ученика — для отметок «Изучено».
+    !isTeacher && needMaterials
+      ? prisma.materialView
+          .findMany({
             where: { userId: user.id, material: { groupId } },
             select: { materialId: true },
           })
-        ).map((view) => view.materialId),
-  );
+          .then((views) => new Set(views.map((view) => view.materialId)))
+      : Promise.resolve(new Set<number>()),
+    // Число учеников — для статистики «сдали X из N» в карточках задач.
+    needTasks
+      ? prisma.membership.count({ where: { groupId } })
+      : Promise.resolve(0),
+  ]);
 
-  // Непросмотренные результаты проверки — пометки «Новый результат» и точка на вкладке.
-  const hasUnseenResults =
-    !isTeacher &&
-    group.tasks.some((task) => {
-      const review = task.submissions[0]?.review;
-      return review != null && review.seenByStudentAt === null;
-    });
+  const summaries = lessons.map((lesson) =>
+    summarizeLesson(lesson, lessonMemberIds, user.id),
+  );
+  const sortedSubmissions = sortSubmissions(allSubmissions, submissionSort);
+
+  // Учительские данные для вкладки «Задачи» не нужны: учитель перенаправлен на /tasks.
+  const trainingTaskIds = new Set<number>();
+  const libraryTasks: LibraryTask[] = [];
 
   return (
     <>
@@ -419,6 +465,7 @@ export default async function GroupPage({
             libraryTasks={libraryTasks}
             trainingTaskIds={trainingTaskIds}
             studentId={user.id}
+            membersCount={membersCount}
             t={t}
           />
         )}
@@ -430,13 +477,7 @@ export default async function GroupPage({
               lessons={summaries}
               text={lessonText}
             />
-            {!isTeacher &&
-              group.tasks.some(
-                (task) =>
-                  !lessons.some((lesson) =>
-                    lesson.items.some((item) => item.taskId === task.id),
-                  ),
-              ) && (
+            {!isTeacher && hasLegacyTasks && (
                 <div className="mt-6 rounded-xl border border-line bg-white p-5">
                   <Link
                     href={"/groups/" + group.id + "?tab=tasks"}
@@ -457,14 +498,14 @@ export default async function GroupPage({
               <h2 className="mb-3 text-lg font-semibold">{lessonText.inbox}</h2>
               {timedPending.length > 0 && (
                 <div className="mb-4 divide-y divide-line rounded-xl border border-line bg-white">
-                  {timedPending.map(({ lesson, attempt }) => (
+                  {timedPending.map((attempt) => (
                     <Link
                       key={attempt.id}
                       href={
                         "/groups/" +
                         group.id +
                         "/sets/" +
-                        lesson.id +
+                        attempt.set.id +
                         "?step=results&student=" +
                         attempt.studentId +
                         "#answers"
@@ -473,23 +514,15 @@ export default async function GroupPage({
                     >
                       <span>
                         <span className="font-medium">
-                          {
-                            group.memberships.find(
-                              (member) => member.userId === attempt.studentId,
-                            )?.user.name
-                          }
+                          {attempt.student.name}
                         </span>
                         <span className="mt-1 block text-xs text-ink-mute">
-                          {lesson.title} · {lessonText.timed}
+                          {attempt.set.title} · {lessonText.timed}
                         </span>
                       </span>
                       <span className="font-medium text-amber-900">
                         {lessonText.review}{" "}
-                        {
-                          attempt.answers.filter(
-                            (answer) => answer.isCorrect === null,
-                          ).length
-                        }{" "}
+                        {attempt.answers.length}{" "}
                         →
                       </span>
                     </Link>
@@ -1100,6 +1133,7 @@ function TasksTab({
   libraryTasks,
   trainingTaskIds,
   studentId,
+  membersCount,
   t,
 }: {
   group: GroupForPage;
@@ -1110,6 +1144,7 @@ function TasksTab({
   libraryTasks: LibraryTask[];
   trainingTaskIds: Set<number>;
   studentId: number;
+  membersCount: number;
   t: TFunction;
 }) {
   const normalizedQuery = searchQuery.toLowerCase();
@@ -1213,7 +1248,7 @@ function TasksTab({
               task={task}
               isTeacher={isTeacher}
               teacherGroups={teacherGroups}
-              membersCount={group.memberships.length}
+              membersCount={membersCount}
               inTraining={trainingTaskIds.has(task.id)}
               submissionContext={{
                 returnTo: `/groups/${group.id}?tab=tasks#task-${task.id}`,
@@ -1238,7 +1273,7 @@ function TasksTab({
               task={task}
               isTeacher={false}
               teacherGroups={[]}
-              membersCount={group.memberships.length}
+              membersCount={membersCount}
               submissionContext={{
                 returnTo: "/groups/" + group.id + "?tab=tasks#task-" + task.id,
                 oneShot: false,
