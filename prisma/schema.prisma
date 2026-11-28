@@ -50,6 +50,10 @@ model User {
   email             String                  @unique
   password          String
   role              Role
+  // Публичное имя ученика для одногруппников (настоящее имя видит только учитель).
+  nickname          String?                 @unique
+  // Ученик скрыл свой профиль: одногруппники не видят статистику и значки.
+  profileHidden     Boolean                 @default(false)
   // Подтверждён ли адрес кодом из письма. Новые аккаунты создаются неподтверждёнными
   // и не пускаются дальше формы ввода кода; всем существующим миграция ставит true.
   emailVerified     Boolean                 @default(false)

@@ -163,6 +163,14 @@ export default async function DashboardPage({
             {t(teacher ? "ui.teacherSubtitle" : "ui.studentSubtitle")}
           </p>
         </div>
+        {!teacher && !user.nickname && (
+          <Link
+            href="/profile"
+            className="block rounded-xl border border-gold/40 bg-gold-soft p-4 text-sm font-medium text-gold-text"
+          >
+            {t("profile.setNickPrompt")} →
+          </Link>
+        )}
         {!teacher && resumeHref && (
           <section className="flex flex-col justify-between gap-5 rounded-2xl bg-navy p-6 text-white sm:flex-row sm:items-center sm:p-7">
             <div className="min-w-0">
