@@ -172,6 +172,8 @@ model Task {
   mapTargetX          Float?
   mapTargetY          Float?
   mapRadius           Float?
+  // Темы задачи (до 5): по ним ученики ищут задачи в архиве.
+  tags                String[]         @default([])
   group               Group            @relation(fields: [groupId], references: [id], onDelete: Cascade)
   submissions         Submission[]
   setItems            TaskSetItem[]
