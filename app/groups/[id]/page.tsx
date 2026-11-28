@@ -1475,6 +1475,14 @@ function SubmissionsTab({
             action={`/api/submissions/${submission.id}/review`}
             method="post"
           >
+            {submission.review?.aiScored && (
+              <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                <span className="font-semibold">{t("ai.badge")}.</span>{" "}
+                {submission.review.aiNoReference
+                  ? t("ai.noReference")
+                  : t("ai.note")}
+              </p>
+            )}
             <TextInput
               label={`${t("sub.scoreOfPrefix")} ${submission.task.maxScore}`}
               name="score"
@@ -1489,7 +1497,9 @@ function SubmissionsTab({
               name="feedback"
               defaultValue={submission.review?.feedback}
             />
-            <Button className="w-fit">{t("sub.saveReview")}</Button>
+            <Button className="w-fit">
+              {submission.review?.aiScored ? t("ai.confirm") : t("sub.saveReview")}
+            </Button>
           </form>
         );
 

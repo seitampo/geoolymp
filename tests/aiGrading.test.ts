@@ -153,3 +153,27 @@ test("AI grading is on only with a key and not switched off", () => {
   assert.equal(aiGradingEnabled({ GEMINI_API_KEY: "k" }), true);
   assert.equal(aiGradingEnabled({ GEMINI_API_KEY: "k", AI_GRADING: "off" }), false);
 });
+
+import { studentTaskStatus } from "../lib/taskStatus";
+
+test("an AI-scored answer counts immediately even though it is still pending for the teacher", () => {
+  const pendingAi = (score: number) => ({
+    status: "PENDING",
+    review: { score, aiScored: true },
+  });
+  assert.equal(studentTaskStatus(pendingAi(10), 10), "solved");
+  assert.equal(studentTaskStatus(pendingAi(4), 10), "partial");
+  assert.equal(studentTaskStatus(pendingAi(0), 10), "wrong");
+});
+
+test("a pending answer without a teacher or AI review is still pending", () => {
+  assert.equal(studentTaskStatus({ status: "PENDING", review: null }, 10), "pending");
+  assert.equal(
+    studentTaskStatus({ status: "PENDING", review: { score: 10 } }, 10),
+    "pending",
+  );
+  assert.equal(
+    studentTaskStatus({ status: "REVIEWED", review: { score: 10 } }, 10),
+    "solved",
+  );
+});

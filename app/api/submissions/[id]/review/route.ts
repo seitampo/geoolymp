@@ -64,7 +64,13 @@ export async function POST(
       review: {
         upsert: {
           // Сброс seenByStudentAt: изменённая оценка снова помечается «Новый результат».
-          update: { score, feedback, seenByStudentAt: null },
+          update: {
+            score,
+            feedback,
+            seenByStudentAt: null,
+            aiScored: false,
+            aiNoReference: false,
+          },
           create: { score, feedback },
         },
       },

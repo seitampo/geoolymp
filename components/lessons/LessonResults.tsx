@@ -163,6 +163,13 @@ export async function LessonResults({
                 const entry =
                   lesson.trainingMinutes !== null ? answer : submission;
                 const reviewScore = answer?.score ?? submission?.review?.score;
+                // Оценку поставил ИИ и учитель её ещё не подтвердил.
+                const aiScored = answer
+                  ? answer.aiScored && answer.isCorrect === null
+                  : Boolean(submission?.review?.aiScored);
+                const aiNoReference = answer
+                  ? answer.aiNoReference
+                  : Boolean(submission?.review?.aiNoReference);
                 return (
                   <article
                     key={item.id}
@@ -179,6 +186,12 @@ export async function LessonResults({
                     </p>
                     {entry ? (
                       <>
+                        {aiScored && (
+                          <p className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                            <span className="font-semibold">{t("ai.badge")}.</span>{" "}
+                            {aiNoReference ? t("ai.noReference") : t("ai.note")}
+                          </p>
+                        )}
                         <div className="mt-4 rounded-lg bg-paper p-4">
                           <p className="mb-2 text-xs font-medium text-ink-mute">
                             {text.answer}
@@ -261,7 +274,9 @@ export async function LessonResults({
                               defaultValue={submission?.review?.feedback ?? ""}
                             />
                           )}
-                          <Button className="w-fit">{text.saveReview}</Button>
+                          <Button className="w-fit">
+                            {aiScored ? t("ai.confirm") : text.saveReview}
+                          </Button>
                         </ActionForm>
                       </>
                     ) : (

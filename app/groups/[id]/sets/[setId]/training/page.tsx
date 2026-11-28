@@ -7,6 +7,7 @@ import { cardClasses } from "@/components/Card";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { TextArea } from "@/components/FormFields";
 import { Header } from "@/components/Header";
+import { aiGradeAttempt } from "@/lib/ai/attempt";
 import { trainingScore } from "@/lib/trainingScore";
 import { TrainingSession } from "@/components/TrainingSession";
 import { editorLabels, workspaceLabels } from "@/lib/uiLabels";
@@ -82,7 +83,9 @@ export default async function TrainingPage({
 
   // Дедлайн проверяет сервер: просроченная попытка завершается при первой же отдаче.
   if (!attempt.finishedAt && new Date() > attempt.expiresAt) {
-    await finalizeTrainingAttempt(attempt.id);
+    if (await finalizeTrainingAttempt(attempt.id)) {
+      await aiGradeAttempt(attempt.id);
+    }
     attempt = await prisma.trainingAttempt.findUnique({
       where: { id: attempt.id },
       include: { answers: true },
@@ -252,7 +255,8 @@ function TrainingResult({
                 {index + 1}. {task.title}
               </h2>
               <div className="flex gap-1.5">
-                {answer && (isAuto || answer.isCorrect !== null) ? (
+                {answer &&
+                (isAuto || answer.isCorrect !== null || answer.aiScored) ? (
                   <Badge
                     tone={
                       answer.score >= task.maxScore
@@ -270,6 +274,9 @@ function TrainingResult({
                           : "taskStatus.wrong",
                     )}{" "}
                     · {answer.score}/{task.maxScore}
+                    {answer.aiScored && answer.isCorrect === null
+                      ? " · " + t("ai.studentBadge")
+                      : ""}
                   </Badge>
                 ) : (
                   <Badge>
@@ -316,6 +323,12 @@ function TrainingResult({
                     {answer?.answer || "—"}
                   </span>
                 </p>
+                {answer?.aiScored && answer.isCorrect === null && (
+                  <p className="text-xs text-ink-mute">
+                    {t("ai.note")}
+                    {answer.aiNoReference ? " " + t("ai.noReference") : ""}
+                  </p>
+                )}
                 {isAuto && (
                   <p className="text-green-800">
                     {t("training.correctAnswerPre")}{" "}

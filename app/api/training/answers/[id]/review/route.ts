@@ -65,7 +65,12 @@ export async function POST(
 
   await prisma.trainingAnswer.update({
     where: { id: answerId },
-    data: { score, isCorrect: score >= answer.task.maxScore },
+    data: {
+      score,
+      isCorrect: score >= answer.task.maxScore,
+      aiScored: false,
+      aiNoReference: false,
+    },
   });
 
   return redirectWithSuccess(request, backTo, t("ok.reviewSaved"));
