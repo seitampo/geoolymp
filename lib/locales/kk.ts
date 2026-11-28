@@ -192,6 +192,8 @@ export const kk: Dictionary = {
   "material.deleteConfirm": "Материалды жою керек пе? Бұл қайтымсыз.",
 
   // Задачи
+  "task.expandAll": "Барлығын ашу",
+  "task.collapseAll": "Барлығын жабу",
   "task.library": "Тапсырмалар кітапханасы",
   "task.libraryDesc": "Сіздің басқа топтарыңыздағы тапсырмалар. «Қосу» осы топта тәуелсіз көшірме жасайды.",
   "task.libraryEmpty": "Басқа топтарыңызда әзірге тапсырма жоқ.",

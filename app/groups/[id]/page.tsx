@@ -9,6 +9,7 @@ import { CopyButton } from "@/components/CopyButton";
 import { ErrorBanner, SuccessBanner } from "@/components/ErrorBanner";
 import { FileInput, inputClasses, SelectField, TextArea, TextInput } from "@/components/FormFields";
 import { AutoSubmitForm } from "@/components/AutoSubmitForm";
+import { TaskCardsToggle } from "@/components/CollapsibleTaskCard";
 import { Header } from "@/components/Header";
 import { mapEditorLabels, setModeLabels, taskFieldsLabels } from "@/lib/mapLabels";
 import { SetModeFields } from "@/components/SetModeFields";
@@ -942,6 +943,9 @@ function TasksTab({
         />
       ) : (
         <div className="space-y-4">
+          {isTeacher && visibleTasks.length > 1 && (
+            <TaskCardsToggle expandLabel={t("task.expandAll")} collapseLabel={t("task.collapseAll")} />
+          )}
           {visibleTasks.map((task) => (
             <TaskCard
               key={task.id}
