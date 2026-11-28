@@ -65,6 +65,9 @@ export async function GET(
         material.originalFileName ?? "material",
       ),
       "X-Content-Type-Options": "nosniff",
+      // Файл приватный (только в браузере пользователя), но не меняется за минуты:
+      // без кэша каждая картинка заново шла в R2 и в базу при каждом заходе на страницу.
+      "Cache-Control": "private, max-age=300",
     },
   });
 }
