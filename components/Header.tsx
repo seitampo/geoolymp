@@ -36,6 +36,19 @@ export async function Header({ user }: { user: User }) {
               {user.role === "TEACHER" ? t("common.teacher") : t("common.student")}
             </p>
           </div>
+          {/* На телефоне имя не помещается — оставляем инициалы; полное имя и роль в подсказке. */}
+          <span
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-navy/10 text-xs font-semibold text-navy sm:hidden"
+            title={`${user.name} · ${user.role === "TEACHER" ? t("common.teacher") : t("common.student")}`}
+            aria-label={user.name}
+          >
+            {user.name
+              .split(/\s+/)
+              .filter(Boolean)
+              .slice(0, 2)
+              .map((part) => part[0]?.toUpperCase())
+              .join("")}
+          </span>
           <form action="/api/auth/logout" method="post">
             <Button variant="secondary" size="sm">
               {t("common.logout")}
