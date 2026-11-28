@@ -2,7 +2,8 @@ import { Role } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUserFromRequest } from "@/lib/auth";
 import { redirectWithError, redirectWithSuccess } from "@/lib/formResponse";
-import { getT } from "@/lib/i18n";
+import { isAiGradable, tryAiGrade } from "@/lib/ai/service";
+import { getLocale, getT } from "@/lib/i18n";
 import { parseEntityId } from "@/lib/params";
 import { canOpenGroup } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
@@ -187,6 +188,45 @@ export async function POST(
     }
   }
 
+  // ИИ-проверка текстовых ответов: предварительная оценка, которую ученик видит сразу.
+  // Решение при этом остаётся «на проверке»: учитель подтверждает или правит оценку.
+  // Если ИИ выключен, не уверен или сбоит, ничего не меняется — ответ ждёт учителя, как раньше.
+  let aiReview: {
+    score: number;
+    feedback: string;
+    aiScored: true;
+    aiNoReference: boolean;
+  } | null = null;
+
+  if (!autoReview && isAiGradable(task.type)) {
+    const group = await prisma.group.findUnique({
+      where: { id: task.groupId },
+      select: { teacherId: true },
+    });
+    const grade = group
+      ? await tryAiGrade({
+          teacherId: group.teacherId,
+          task: {
+            description: task.description,
+            correctAnswer: task.correctAnswer,
+            maxScore: task.maxScore,
+            type: task.type,
+          },
+          answer,
+          language: await getLocale(),
+        })
+      : null;
+
+    if (grade) {
+      aiReview = {
+        score: grade.score,
+        feedback: grade.feedback,
+        aiScored: true,
+        aiNoReference: grade.noReference,
+      };
+    }
+  }
+
   // Если ученик отправляет ответ повторно, старая проверка больше не актуальна.
   await prisma.$transaction(async (transaction) => {
     if (oldSubmission) {
@@ -218,6 +258,10 @@ export async function POST(
       await transaction.review.create({
         data: { submissionId: submission.id, ...autoReview },
       });
+    } else if (aiReview) {
+      await transaction.review.create({
+        data: { submissionId: submission.id, ...aiReview },
+      });
     }
 
     if (savedFile && oldSubmission?.filePath) {
@@ -228,7 +272,7 @@ export async function POST(
   if (request.headers.get("accept")?.includes("application/json"))
     return NextResponse.json({
       ok: true,
-      review: autoReview,
+      review: autoReview ?? aiReview,
       maxScore: task.maxScore,
     });
   return redirectWithSuccess(request, backTo, t("ok.answerSubmitted"));
