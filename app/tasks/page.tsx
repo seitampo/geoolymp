@@ -44,7 +44,7 @@ export default async function BankPage({
         </Link>
         <div>
           <h1 className="text-2xl font-semibold">{text.myQuestions}</h1>
-          <p className="mt-2 text-sm text-ink-soft">{text.bankHint}</p>
+          <p className="mt-2 text-sm text-ink-soft">{text.myTasksHint}</p>
         </div>
         <ErrorBanner message={query.error} />
         <QuestionBank
