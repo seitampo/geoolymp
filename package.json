@@ -4,13 +4,16 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "node scripts/prepare-build.mjs && next build",
+    "build:deploy": "node scripts/prepare-build.mjs --deploy && next build",
     "start": "next start",
-    "lint": "next lint",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:seed": "tsx prisma/seed.ts",
-    "test": "vitest run"
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test tests/*.test.ts tests/*.test.mjs",
+    "test:integration": "tsx --env-file-if-exists=.env --test tests/flows.integration.ts",
+    "qa:seed": "tsx --env-file-if-exists=.env scripts/seed-qa.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1085.0",
@@ -27,10 +30,13 @@
     "prisma": "^6.10.1",
     "tailwindcss": "^4.1.10",
     "tsx": "^4.20.3",
-    "typescript": "^5.8.3",
-    "vitest": "^3.2.7"
+    "typescript": "^5.8.3"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
+  },
+  "overrides": {
+    "postcss": "^8.5.23",
+    "deepmerge-ts": "^8.0.2"
   }
 }

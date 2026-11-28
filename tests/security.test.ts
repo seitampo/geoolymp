@@ -1,81 +1,83 @@
-import { describe, expect, it } from "vitest";
+import assert from "node:assert/strict";
+import test from "node:test";
 import { createSessionCookie, readUserIdFromCookie } from "../lib/auth";
 import { isValidExternalUrl } from "../lib/materials";
 import { parseEntityId } from "../lib/params";
 import { hashPassword, verifyPassword } from "../lib/password";
+import { parseTrainingMinutes } from "../lib/training";
 import { contentDisposition, sanitizeFileName } from "../lib/uploads";
 
-describe("сессионная cookie", () => {
-  it("читается обратно в id пользователя", () => {
-    expect(readUserIdFromCookie(createSessionCookie(42))).toBe(42);
-  });
-
-  it("с подделанным id или подписью отклоняется", () => {
-    const [id, expires, signature] = createSessionCookie(42).split(".");
-    expect(readUserIdFromCookie(`43.${expires}.${signature}`)).toBeNull();
-    expect(readUserIdFromCookie(`${id}.${expires}.${"0".repeat(signature.length)}`)).toBeNull();
-  });
-
-  it("с подправленным сроком действия отклоняется", () => {
-    const [id, , signature] = createSessionCookie(42).split(".");
-    expect(readUserIdFromCookie(`${id}.${Date.now() + 10 ** 12}.${signature}`)).toBeNull();
-  });
-
-  it("с истёкшим сроком отклоняется", () => {
-    const realNow = Date.now;
-    const cookie = createSessionCookie(7);
-    Date.now = () => realNow() + 15 * 24 * 60 * 60 * 1000; // 15 дней > срока в 14
-    try {
-      expect(readUserIdFromCookie(cookie)).toBeNull();
-    } finally {
-      Date.now = realNow;
-    }
-  });
-
-  it("мусор и пустое значение отклоняются", () => {
-    expect(readUserIdFromCookie(undefined)).toBeNull();
-    expect(readUserIdFromCookie("abc")).toBeNull();
-    expect(readUserIdFromCookie("1.2")).toBeNull();
-  });
+test("session cookie round-trips to the user id", () => {
+  assert.equal(readUserIdFromCookie(createSessionCookie(42)), 42);
 });
 
-describe("пароли", () => {
-  it("верный пароль проходит, неверный нет, хэши солятся", async () => {
-    const hash = await hashPassword("секрет-123");
-    expect(await verifyPassword("секрет-123", hash)).toBe(true);
-    expect(await verifyPassword("секрет-124", hash)).toBe(false);
-    expect(await hashPassword("секрет-123")).not.toBe(hash);
-  });
-
-  it("битый сохранённый хэш не проходит и не падает", async () => {
-    expect(await verifyPassword("x", "без-двоеточия")).toBe(false);
-    expect(await verifyPassword("x", "")).toBe(false);
-  });
+test("session cookie with a forged id, signature or expiry is rejected", () => {
+  const [id, expires, signature] = createSessionCookie(42).split(".");
+  assert.equal(readUserIdFromCookie(`43.${expires}.${signature}`), null);
+  assert.equal(
+    readUserIdFromCookie(`${id}.${expires}.${"0".repeat(signature.length)}`),
+    null,
+  );
+  assert.equal(
+    readUserIdFromCookie(`${id}.${Date.now() + 10 ** 12}.${signature}`),
+    null,
+  );
 });
 
-describe("входные данные", () => {
-  it("parseEntityId принимает только положительные целые", () => {
-    expect(parseEntityId("12")).toBe(12);
-    for (const bad of ["abc", "0", "-3", "1.5", "", "NaN"]) {
-      expect(parseEntityId(bad)).toBeNull();
-    }
-  });
+test("expired, empty and malformed session cookies are rejected", () => {
+  const realNow = Date.now;
+  const cookie = createSessionCookie(7);
+  Date.now = () => realNow() + 15 * 24 * 60 * 60 * 1000; // 15 дней > срока в 14
+  try {
+    assert.equal(readUserIdFromCookie(cookie), null);
+  } finally {
+    Date.now = realNow;
+  }
+  assert.equal(readUserIdFromCookie(undefined), null);
+  assert.equal(readUserIdFromCookie("abc"), null);
+  assert.equal(readUserIdFromCookie("1.2"), null);
+});
 
-  it("ссылки материалов — только http/https (не javascript:)", () => {
-    expect(isValidExternalUrl("https://example.com/a")).toBe(true);
-    expect(isValidExternalUrl("javascript:alert(1)")).toBe(false);
-    expect(isValidExternalUrl("не ссылка")).toBe(false);
-  });
+test("passwords: correct one passes, wrong one fails, hashes are salted", async () => {
+  const hash = await hashPassword("секрет-123");
+  assert.equal(await verifyPassword("секрет-123", hash), true);
+  assert.equal(await verifyPassword("секрет-124", hash), false);
+  assert.notEqual(await hashPassword("секрет-123"), hash);
+  assert.equal(await verifyPassword("x", "без-двоеточия"), false);
+  assert.equal(await verifyPassword("x", ""), false);
+});
 
-  it("имя файла очищается от путей и спецсимволов", () => {
-    expect(sanitizeFileName("../../etc/passwd")).toBe("passwd");
-    expect(sanitizeFileName("карта<>.png")).toBe("карта__.png");
-  });
+test("entity ids accept only positive integers", () => {
+  assert.equal(parseEntityId("12"), 12);
+  for (const bad of ["abc", "0", "-3", "1.5", "", "NaN"]) {
+    assert.equal(parseEntityId(bad), null, bad);
+  }
+});
 
-  it("Content-Disposition: кириллица в filename*, в ASCII-запасе нет кавычек", () => {
-    const header = contentDisposition("attachment", 'Карта "1".pdf');
-    expect(header).toContain("filename*=UTF-8''");
-    expect(header).toContain(encodeURIComponent('Карта "1".pdf'));
-    expect(header).not.toContain('"1"');
-  });
+test("material links must be http or https", () => {
+  assert.equal(isValidExternalUrl("https://example.com/a"), true);
+  assert.equal(isValidExternalUrl("javascript:alert(1)"), false);
+  assert.equal(isValidExternalUrl("не ссылка"), false);
+});
+
+test("file names are stripped of paths and special characters", () => {
+  assert.equal(sanitizeFileName("../../etc/passwd"), "passwd");
+  assert.equal(sanitizeFileName("карта<>.png"), "карта__.png");
+});
+
+test("Content-Disposition keeps Cyrillic names in filename* and has no raw quotes", () => {
+  const header = contentDisposition("attachment", 'Карта "1".pdf');
+  assert.ok(header.includes("filename*=UTF-8''"));
+  assert.ok(header.includes(encodeURIComponent('Карта "1".pdf')));
+  assert.ok(!header.includes('"1"'));
+});
+
+test("training minutes: empty is no timer, 1-600 is valid, the rest is a form error", () => {
+  assert.equal(parseTrainingMinutes(""), null);
+  assert.equal(parseTrainingMinutes("   "), null);
+  assert.equal(parseTrainingMinutes("45"), 45);
+  assert.equal(parseTrainingMinutes("600"), 600);
+  for (const bad of ["0", "601", "-5", "1.5", "abc"]) {
+    assert.equal(parseTrainingMinutes(bad), undefined, bad);
+  }
 });

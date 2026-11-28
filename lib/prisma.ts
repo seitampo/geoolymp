@@ -28,9 +28,11 @@ function createClient() {
   });
 }
 
-const globalForPrisma = globalThis as unknown as { prisma?: ReturnType<typeof createClient> };
+// Расширенный клиент по типам не совпадает с PrismaClient (например, с Prisma.TransactionClient,
+// который принимают хелперы в транзакциях), хотя API у него тот же. Отдаём его как PrismaClient.
+const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient };
 
-export const prisma = globalForPrisma.prisma ?? createClient();
+export const prisma: PrismaClient = globalForPrisma.prisma ?? (createClient() as unknown as PrismaClient);
 
 if (process.env.NODE_ENV !== "production") {
   globalForPrisma.prisma = prisma;
