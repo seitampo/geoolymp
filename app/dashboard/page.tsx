@@ -31,7 +31,8 @@ export default async function DashboardPage({
   const t = await getT();
   const teacher = user.role === "TEACHER";
   const lessonText = await getLessonText();
-  const groups = await prisma.group.findMany({
+  // Четыре независимых запроса идут одновременно: каждый — отдельный заход к Neon (~100 мс).
+  const groupsPromise = prisma.group.findMany({
     where: teacher
       ? { teacherId: user.id }
       : { memberships: { some: { userId: user.id } } },
@@ -62,16 +63,17 @@ export default async function DashboardPage({
       },
     },
   });
-  const groupIds = groups.map((group) => group.id);
-  const results = teacher
-    ? []
-    : await prisma.review.findMany({
+  // Группы ученика — это его членства, поэтому от списка групп запросы ниже не зависят.
+  const memberGroup = { memberships: { some: { userId: user.id } } };
+  const resultsPromise = teacher
+    ? Promise.resolve([])
+    : prisma.review.findMany({
         where: {
           seenByStudentAt: null,
           submission: {
             studentId: user.id,
             task: {
-              groupId: { in: groupIds },
+              group: memberGroup,
               AND: [publishedTaskWhere(), notInTrainingSetFilter],
             },
           },
@@ -93,26 +95,33 @@ export default async function DashboardPage({
         orderBy: { id: "desc" },
         take: 5,
       });
-  const ongoing = teacher
-    ? null
-    : await prisma.trainingAttempt.findFirst({
+  const ongoingPromise = teacher
+    ? Promise.resolve(null)
+    : prisma.trainingAttempt.findFirst({
         where: {
           studentId: user.id,
           finishedAt: null,
-          set: { groupId: { in: groupIds }, isPublished: true },
+          set: { group: memberGroup, isPublished: true },
         },
         include: { set: true },
         orderBy: { startedAt: "desc" },
       });
-  let achievements: { earned: number; streak: number } | null = null;
-  if (!teacher) {
-    const stats = await computeAchievementStats(user.id);
-    await awardEarnedBadges(user.id, stats);
-    achievements = {
-      earned: await prisma.earnedBadge.count({ where: { userId: user.id } }),
-      streak: stats.currentStreak,
-    };
-  }
+  const achievementsPromise = teacher
+    ? Promise.resolve(null)
+    : (async () => {
+        const stats = await computeAchievementStats(user.id);
+        await awardEarnedBadges(user.id, stats);
+        return {
+          earned: await prisma.earnedBadge.count({ where: { userId: user.id } }),
+          streak: stats.currentStreak,
+        };
+      })();
+  const [groups, results, ongoing, achievements] = await Promise.all([
+    groupsPromise,
+    resultsPromise,
+    ongoingPromise,
+    achievementsPromise,
+  ]);
   const nextGroup =
     groups.find((group) =>
       group.tasks.some(
