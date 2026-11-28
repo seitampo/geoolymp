@@ -4,6 +4,7 @@ import { getCurrentUserFromRequest } from "@/lib/auth";
 import { redirectAfterPost, redirectWithError } from "@/lib/formResponse";
 import { getT } from "@/lib/i18n";
 import { parseEntityId } from "@/lib/params";
+import { parseTags } from "@/lib/tags";
 import { prisma } from "@/lib/prisma";
 import { taskHasStartedAttempts } from "@/lib/lockedTasks";
 import { prepareTaskExplanation } from "@/lib/taskExplanation";
@@ -199,6 +200,7 @@ export async function POST(
         title,
         description,
         isLibraryItem: true,
+        tags: parseTags(String(formData.get("tags") ?? "")),
         maxScore,
         type,
         options: options || null,

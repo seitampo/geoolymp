@@ -199,6 +199,17 @@ export default async function DashboardPage({
             </Link>
           </section>
         )}
+        {!teacher && (
+          <Link
+            href="/archive"
+            className={`${cardClasses} block transition hover:border-navy/40 hover:shadow-md`}
+          >
+            <h2 className="font-semibold text-ink">{t("archive.title")}</h2>
+            <p className="mt-1 text-sm text-ink-soft">
+              {t("archive.cardHint")}
+            </p>
+          </Link>
+        )}
         {results.length > 0 && (
           <section className={cardClasses}>
             <h2 className="mb-3 font-semibold">{t("ui.newResults")}</h2>
