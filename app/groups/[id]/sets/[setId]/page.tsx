@@ -82,7 +82,7 @@ export default async function TaskSetPage({
             include: {
               submissions: {
                 where: user.role === "STUDENT" ? { studentId: user.id } : undefined,
-                include: { review: true, student: true },
+                include: { review: true },
               },
             },
           },

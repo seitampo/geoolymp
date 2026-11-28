@@ -15,7 +15,6 @@ import { maxUploadLabel } from "@/lib/uploads";
 export type TaskWithStudentSubmission = Task & {
   submissions: (Submission & {
     review: Review | null;
-    student: User;
   })[];
 };
 
@@ -356,7 +355,7 @@ async function StudentSubmissionBlock({
   submissionContext,
 }: {
   task: Task;
-  submission: Submission & { review: Review | null; student: User };
+  submission: Submission & { review: Review | null };
   options: string[];
   canResubmit: boolean;
   submissionContext?: SubmissionContext;

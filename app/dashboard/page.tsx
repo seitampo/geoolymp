@@ -89,6 +89,7 @@ export default async function DashboardPage({
           <input
             className={`flex-1 ${inputClasses}`}
             name="inviteCode"
+            aria-label={t("dashboard.joinGroup")}
             placeholder={t("dashboard.joinCodePlaceholder")}
             required
           />
@@ -153,7 +154,7 @@ export default async function DashboardPage({
                 key={group.id}
               >
                 <div className="flex items-start justify-between gap-2">
-                  <h2 className="font-semibold text-ink">{group.name}</h2>
+                  <h3 className="font-semibold text-ink">{group.name}</h3>
                   {groupsWithNewResults.has(group.id) && <Badge tone="emerald">{t("dashboard.newResult")}</Badge>}
                   {(pendingByGroup.get(group.id) ?? 0) > 0 && (
                     <Badge tone="amber">
