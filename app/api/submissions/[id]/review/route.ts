@@ -57,6 +57,15 @@ export async function POST(
     );
   }
 
+  // Учитель подтвердил оценку ИИ, не меняя комментарий: казахскую версию сохраняем.
+  const existing = await prisma.review.findUnique({
+    where: { submissionId },
+    select: { aiScored: true, feedback: true, feedbackKk: true },
+  });
+  const keepKazakh = Boolean(
+    existing?.aiScored && existing.feedbackKk && feedback === existing.feedback,
+  );
+
   await prisma.submission.update({
     where: { id: submissionId },
     data: {
@@ -70,6 +79,7 @@ export async function POST(
             seenByStudentAt: null,
             aiScored: false,
             aiNoReference: false,
+            feedbackKk: keepKazakh ? existing!.feedbackKk : null,
           },
           create: { score, feedback },
         },

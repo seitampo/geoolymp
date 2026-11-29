@@ -1,5 +1,4 @@
 import { prisma } from "@/lib/prisma";
-import { getLocale } from "@/lib/i18n";
 import { aiGradingEnabled, isAiGradable, tryAiGrade } from "./service";
 
 const CONCURRENCY = 3;
@@ -38,7 +37,6 @@ export async function aiGradeAttempt(attemptId: number): Promise<void> {
     return;
   }
 
-  const language = await getLocale();
   const teacherId = attempt.set.group.teacherId;
 
   for (let start = 0; start < targets.length; start += CONCURRENCY) {
@@ -53,7 +51,6 @@ export async function aiGradeAttempt(attemptId: number): Promise<void> {
             type: answer.task.type,
           },
           answer: answer.answer,
-          language,
         });
 
         if (grade) {

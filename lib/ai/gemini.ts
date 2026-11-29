@@ -57,13 +57,14 @@ export function createGeminiProvider(options: GeminiOptions): GradingProvider {
                   type: "OBJECT",
                   properties: {
                     score: { type: "NUMBER" },
-                    feedback: { type: "STRING" },
+                    feedbackRu: { type: "STRING" },
+                    feedbackKk: { type: "STRING" },
                     confidence: {
                       type: "STRING",
                       enum: ["high", "medium", "low"],
                     },
                   },
-                  required: ["score", "feedback", "confidence"],
+                  required: ["score", "feedbackRu", "feedbackKk", "confidence"],
                 },
               },
             }),
