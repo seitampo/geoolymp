@@ -38,6 +38,7 @@ export function editorLabels(t: TFunction) {
     fileHint: t("ui.fileHint"),
     storageError: t("ui.storageError"),
     aiNote: t("ai.note"),
+    aiChecking: t("ai.checking"),
     aiNoReference: t("ai.noReference"),
   };
 }

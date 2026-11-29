@@ -228,3 +228,14 @@ test("an answer counts as unchanged regardless of line endings and edge whitespa
   assert.equal(isSameAnswer("Горы", "Горы и равнины"), false);
   assert.equal(isSameAnswer("", "Горы"), false);
 });
+
+import { canApplyAiGrade } from "../lib/ai/submission";
+
+test("a background AI grade is applied only to the same answer and only if nobody graded it meanwhile", () => {
+  const before = { answer: "Горы" };
+  assert.equal(canApplyAiGrade(before, { answer: "Горы", hasReview: false }), true);
+  assert.equal(canApplyAiGrade(before, { answer: "Горы\r\n", hasReview: false }), true);
+  assert.equal(canApplyAiGrade(before, { answer: "Равнины", hasReview: false }), false, "the student changed the answer");
+  assert.equal(canApplyAiGrade(before, { answer: "Горы", hasReview: true }), false, "a teacher or auto-check already graded it");
+  assert.equal(canApplyAiGrade(before, null), false, "the submission is gone");
+});

@@ -31,6 +31,7 @@ export type EditorLabels = {
   storageError: string;
   aiNote: string;
   aiNoReference: string;
+  aiChecking: string;
 };
 
 export function AnswerFields({
@@ -158,6 +159,8 @@ export function AnswerEditor({
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [failed, setFailed] = useState(false);
+  // Ответ принят, оценку ИИ ещё готовят: ждём её, не блокируя ученика.
+  const [polling, setPolling] = useState(false);
   const [result, setResult] = useState<{
     score: number;
     feedback: string;
@@ -166,6 +169,34 @@ export function AnswerEditor({
     aiNoReference?: boolean;
   } | null>(null);
   const submitting = useRef(false);
+  // Опрашиваем сервер раз в 3 с до минуты, пока ИИ не поставит оценку. Ученик в это время
+  // может перейти к другой задаче: при возврате оценка уже будет на странице.
+  useEffect(() => {
+    if (!polling) return;
+    let tries = 0;
+    const timer = setInterval(async () => {
+      tries += 1;
+      try {
+        const response = await fetch(action, { headers: { Accept: "application/json" } });
+        const data = await response.json();
+        if (data.review) {
+          setResult({ ...data.review, maxScore: data.maxScore });
+          setMessage(labels.sent);
+          setPolling(false);
+          router.refresh();
+          return;
+        }
+      } catch {
+        /* сеть моргнула: попробуем в следующий раз */
+      }
+      if (tries >= 20) {
+        setPolling(false);
+        setMessage(labels.pending);
+      }
+    }, 3000);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [polling, action]);
   useEffect(() => {
     try {
       const raw = localStorage.getItem(key);
@@ -217,7 +248,14 @@ export function AnswerEditor({
         /* A successful submission is already safe on the server. */
       }
       if (data.review) setResult({ ...data.review, maxScore: data.maxScore });
-      setMessage(data.review ? labels.sent : labels.pending);
+      setMessage(
+        data.review
+          ? labels.sent
+          : data.aiPending
+            ? labels.aiChecking
+            : labels.pending,
+      );
+      if (data.aiPending && !data.review) setPolling(true);
       router.refresh();
     } catch (error) {
       setFailed(true);

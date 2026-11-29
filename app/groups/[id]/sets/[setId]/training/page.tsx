@@ -1,6 +1,7 @@
 import { Task, TrainingAnswer } from "@prisma/client";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { after } from "next/server";
 import { Badge } from "@/components/Badge";
 import { Button, LinkButton } from "@/components/Button";
 import { cardClasses } from "@/components/Card";
@@ -23,6 +24,9 @@ import {
   finalizeTrainingAttempt,
   isTrainingSupportedTaskType,
 } from "@/lib/training";
+
+// Фоновая ИИ-оценка (after) выполняется в рамках этого лимита.
+export const maxDuration = 60;
 
 export default async function TrainingPage({
   params,
@@ -84,7 +88,8 @@ export default async function TrainingPage({
   // Дедлайн проверяет сервер: просроченная попытка завершается при первой же отдаче.
   if (!attempt.finishedAt && new Date() > attempt.expiresAt) {
     if (await finalizeTrainingAttempt(attempt.id)) {
-      await aiGradeAttempt(attempt.id);
+      const attemptId = attempt.id;
+      after(() => aiGradeAttempt(attemptId));
     }
     attempt = await prisma.trainingAttempt.findUnique({
       where: { id: attempt.id },

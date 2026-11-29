@@ -1,11 +1,14 @@
 import { Role } from "@prisma/client";
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import { getCurrentUserFromRequest } from "@/lib/auth";
 import { redirectAfterPost } from "@/lib/formResponse";
 import { parseEntityId } from "@/lib/params";
 import { prisma } from "@/lib/prisma";
 import { aiGradeAttempt } from "@/lib/ai/attempt";
 import { finalizeTrainingAttempt } from "@/lib/training";
+
+// Фоновая ИИ-оценка (after) выполняется в рамках этого лимита.
+export const maxDuration = 60;
 
 /** Досрочное завершение тренировки учеником. */
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -31,8 +34,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   }
 
   // ИИ оценивает текстовые ответы один раз — когда попытка завершена именно сейчас.
+  // ИИ оценивает текстовые ответы в фоне: ученик сразу видит результат попытки.
   if (await finalizeTrainingAttempt(attempt.id)) {
-    await aiGradeAttempt(attempt.id);
+    const attemptId = attempt.id;
+    after(() => aiGradeAttempt(attemptId));
   }
 
   return redirectAfterPost(request, `/groups/${attempt.set.groupId}/sets/${attempt.setId}/training`);
