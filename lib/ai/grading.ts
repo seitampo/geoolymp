@@ -59,6 +59,28 @@ function fence(value: string) {
   return value.replace(/<\/?student_answer>/gi, "");
 }
 
+// Буквы, которых нет в русском алфавите: надёжный признак казахского текста.
+const KAZAKH_ONLY = /[әіңғүұқөһӘІҢҒҮҰҚӨҺ]/g;
+
+function kazakhLetters(text: string) {
+  return text.match(KAZAKH_ONLY)?.length ?? 0;
+}
+
+/**
+ * На каком языке писать комментарий. Ответ на казахском — комментарий на казахском, даже если
+ * интерфейс русский; то же, если условие задачи на казахском. Иначе берём язык интерфейса.
+ * Языка по умолчанию «по смыслу» не угадываем: это решает наличие казахских букв.
+ */
+export function detectFeedbackLanguage(
+  answer: string,
+  task: string,
+  uiLanguage: GradingLanguage,
+): GradingLanguage {
+  if (kazakhLetters(answer) > 0) return "kk";
+  if (kazakhLetters(task) >= 2) return "kk";
+  return uiLanguage;
+}
+
 export function buildSystemPrompt(request: GradingRequest) {
   const language =
     request.language === "kk" ? "на казахском языке" : "на русском языке";
@@ -70,7 +92,7 @@ export function buildSystemPrompt(request: GradingRequest) {
     request.reference
       ? "Эталонный ответ учителя дан: сравнивай с ним. Дополнительные верные факты не снижают балл, ошибки и пропуски снижают."
       : "Эталонного ответа нет: оценивай по своим знаниям географии и будь осторожен. Если не уверен в правильности ответа, ставь confidence low.",
-    `Комментарий ученику: 1–3 коротких предложения ${language}, по существу, без упоминания баллов и без обращения к учителю.`,
+    `Комментарий ученику: 1–3 коротких предложения ${language}, по существу, без упоминания баллов и без обращения к учителю. Пиши только ${language}: не смешивай языки и не переводи комментарий.`,
     "Ответ верни строго в виде JSON: {\"score\": число, \"feedback\": строка, \"confidence\": \"high\" | \"medium\" | \"low\"}.",
   ].join("\n");
 }
