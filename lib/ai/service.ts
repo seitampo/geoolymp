@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { createGeminiProvider } from "./gemini";
 import {
   AiGradingError,
+  detectFeedbackLanguage,
   isTrustworthy,
   type GradingLanguage,
   type GradingProvider,
@@ -118,7 +119,8 @@ export async function tryAiGrade(
       reference,
       answer,
       maxScore: input.task.maxScore,
-      language: input.language,
+      // Язык комментария: по ответу и условию, а язык интерфейса — запасной вариант.
+      language: detectFeedbackLanguage(answer, input.task.description, input.language),
     });
 
     if (!isTrustworthy(result)) {
