@@ -15,15 +15,15 @@ export type GradingRequest = {
   /** Ответ ученика. */
   answer: string;
   maxScore: number;
-  /** Язык комментария ученику. */
-  language: GradingLanguage;
 };
 
 export type GradingResult = {
   /** От 0 до maxScore с шагом 0.5 (как оценка учителя). */
   score: number;
-  /** Короткий комментарий ученику. */
+  /** Короткий комментарий ученику на русском. */
   feedback: string;
+  /** Тот же комментарий на казахском (пусто, если модель его не дала). */
+  feedbackKk: string;
   confidence: GradingConfidence;
 };
 
@@ -81,9 +81,16 @@ export function detectFeedbackLanguage(
   return uiLanguage;
 }
 
+/**
+ * Совпадает ли новый ответ с уже отправленным. Браузер при отправке формы превращает переводы
+ * строк в \r\n, а в базе мог остаться \n, поэтому сравниваем без учёта этого и краёв строки.
+ */
+export function isSameAnswer(a: string, b: string) {
+  const normalize = (value: string) => value.replace(/\r\n/g, "\n").trim();
+  return normalize(a) === normalize(b);
+}
+
 export function buildSystemPrompt(request: GradingRequest) {
-  const language =
-    request.language === "kk" ? "на казахском языке" : "на русском языке";
   return [
     "Ты помощник учителя географии. Ты проверяешь письменный ответ ученика на олимпиадную задачу.",
     "Оценивай содержание по смыслу, а не по формулировке: верные факты засчитываются, даже если слова другие.",
@@ -92,8 +99,8 @@ export function buildSystemPrompt(request: GradingRequest) {
     request.reference
       ? "Эталонный ответ учителя дан: сравнивай с ним. Дополнительные верные факты не снижают балл, ошибки и пропуски снижают."
       : "Эталонного ответа нет: оценивай по своим знаниям географии и будь осторожен. Если не уверен в правильности ответа, ставь confidence low.",
-    `Комментарий ученику: 1–3 коротких предложения ${language}, по существу, без упоминания баллов и без обращения к учителю. Пиши только ${language}: не смешивай языки и не переводи комментарий.`,
-    "Ответ верни строго в виде JSON: {\"score\": число, \"feedback\": строка, \"confidence\": \"high\" | \"medium\" | \"low\"}.",
+    "Комментарий ученику: 1–3 коротких предложения, по существу, без упоминания баллов и без обращения к учителю. Дай его дважды с одним и тем же смыслом: feedbackRu только на русском языке и feedbackKk только на казахском языке, не смешивай языки.",
+    "Ответ верни строго в виде JSON: {\"score\": число, \"feedbackRu\": строка, \"feedbackKk\": строка, \"confidence\": \"high\" | \"medium\" | \"low\"}.",
   ].join("\n");
 }
 
@@ -148,10 +155,11 @@ export function parseGradingResponse(
     throw new AiGradingError("invalid_response", "В ответе модели нет балла.");
   }
 
-  const feedback =
-    typeof record.feedback === "string"
-      ? clip(record.feedback.trim(), MAX_FEEDBACK_CHARS)
-      : "";
+  const clean = (value: unknown) =>
+    typeof value === "string" ? clip(value.trim(), MAX_FEEDBACK_CHARS) : "";
+  // Старый формат ответа (одно поле feedback) тоже принимаем как русский комментарий.
+  const feedback = clean(record.feedbackRu) || clean(record.feedback);
+  const feedbackKk = clean(record.feedbackKk);
   const confidence: GradingConfidence =
     record.confidence === "high" || record.confidence === "medium"
       ? record.confidence
@@ -160,6 +168,7 @@ export function parseGradingResponse(
   return {
     score: Math.min(maxScore, Math.max(0, roundToHalf(score))),
     feedback,
+    feedbackKk,
     confidence,
   };
 }

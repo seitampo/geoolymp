@@ -12,7 +12,9 @@ import { mapAnswerLabels } from "@/lib/mapLabels";
 import { AnswerEditor } from "./AnswerEditor";
 import { TaskForm } from "./TaskForm";
 import { editorLabels } from "@/lib/uiLabels";
-import { getT, type TranslationKey } from "@/lib/i18n";
+import { pickFeedback } from "@/lib/ai/feedback";
+import { detectFeedbackLanguage } from "@/lib/ai/grading";
+import { getLocale, getT, type TranslationKey } from "@/lib/i18n";
 import { isAutoGradedTask, isMapTask, parseTaskOptions } from "@/lib/tasks";
 
 export type TaskWithStudentSubmission = Task & {
@@ -334,6 +336,12 @@ async function StudentSubmissionBlock({
   const isReviewed = submission.status === "REVIEWED";
   // Предварительная оценка ИИ: балл виден сразу, а решение ещё ждёт учителя.
   const aiPreliminary = !isReviewed && Boolean(submission.review?.aiScored);
+  // Комментарий ИИ хранится на двух языках: показываем на языке ответа или интерфейса.
+  const feedbackLanguage = detectFeedbackLanguage(
+    submission.answer,
+    task.description,
+    await getLocale(),
+  );
 
   return (
     <div className="space-y-3">
@@ -401,7 +409,9 @@ async function StudentSubmissionBlock({
             </p>
             <p>
               {t("student.comment")}:{" "}
-              {submission.review?.feedback || t("student.none")}
+              {(submission.review
+                ? pickFeedback(submission.review, feedbackLanguage)
+                : "") || t("student.none")}
             </p>
             {aiPreliminary && (
               <p className="text-xs text-ink-mute">

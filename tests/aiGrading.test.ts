@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { pickFeedback } from "../lib/ai/feedback";
 import { createGeminiProvider } from "../lib/ai/gemini";
 import {
   AiGradingError,
@@ -16,7 +17,6 @@ const request: GradingRequest = {
   reference: "Там горы Тянь-Шаня и Алтая.",
   answer: "Потому что там горы.",
   maxScore: 10,
-  language: "ru",
 };
 
 test("parser clamps the score to 0..max and rounds to half points", () => {
@@ -39,7 +39,7 @@ test("parser accepts a fenced JSON answer and a numeric string", () => {
     '```json\n{"score": "6", "feedback": "  Хорошо.  ", "confidence": "medium"}\n```',
     10,
   );
-  assert.deepEqual(result, { score: 6, feedback: "Хорошо.", confidence: "medium" });
+  assert.deepEqual(result, { score: 6, feedback: "Хорошо.", feedbackKk: "", confidence: "medium" });
 });
 
 test("parser rejects non-JSON, missing score and empty score", () => {
@@ -79,7 +79,7 @@ test("the system prompt tells the model to ignore instructions inside the answer
   assert.ok(withReference.includes("сравнивай с ним"));
   const withoutReference = buildSystemPrompt({ ...request, reference: null });
   assert.ok(withoutReference.includes("Эталонного ответа нет"));
-  assert.ok(buildSystemPrompt({ ...request, language: "kk" }).includes("на казахском"));
+  assert.ok(withReference.includes("feedbackRu") && withReference.includes("feedbackKk"));
 });
 
 test("gemini provider sends the key in a header, not the URL, and returns the parsed grade", async () => {
@@ -105,7 +105,7 @@ test("gemini provider sends the key in a header, not the URL, and returns the pa
   });
 
   const result = await provider.grade(request);
-  assert.deepEqual(result, { score: 8, feedback: "Верно.", confidence: "high" });
+  assert.deepEqual(result, { score: 8, feedback: "Верно.", feedbackKk: "", confidence: "high" });
   assert.ok(calledUrl.includes("models/test-model:generateContent"));
   assert.ok(!calledUrl.includes("secret-key"));
   assert.equal(calledHeaders["x-goog-api-key"], "secret-key");
@@ -193,7 +193,38 @@ test("feedback language: without Kazakh letters the interface language decides",
   assert.equal(detectFeedbackLanguage("Горы", "Объясните, почему ә", "ru"), "ru");
 });
 
-test("the system prompt forbids mixing languages", () => {
-  assert.ok(buildSystemPrompt({ ...request, language: "kk" }).includes("Пиши только на казахском языке"));
-  assert.ok(buildSystemPrompt(request).includes("Пиши только на русском языке"));
+test("the system prompt asks for both languages in one answer and forbids mixing them", () => {
+  const prompt = buildSystemPrompt(request);
+  assert.ok(prompt.includes("feedbackRu только на русском"));
+  assert.ok(prompt.includes("feedbackKk только на казахском"));
+  assert.ok(prompt.includes("не смешивай языки"));
+});
+
+test("the parser reads both languages and accepts the old single-field format", () => {
+  const both = parseGradingResponse(
+    '{"score": 7, "feedbackRu": "Верно.", "feedbackKk": "Дұрыс.", "confidence": "high"}',
+    10,
+  );
+  assert.deepEqual(both, { score: 7, feedback: "Верно.", feedbackKk: "Дұрыс.", confidence: "high" });
+  const old = parseGradingResponse('{"score": 7, "feedback": "Верно.", "confidence": "high"}', 10);
+  assert.equal(old.feedback, "Верно.");
+  assert.equal(old.feedbackKk, "");
+});
+
+test("pickFeedback shows Kazakh only for Kazakh and only when it exists", () => {
+  const review = { feedback: "Верно.", feedbackKk: "Дұрыс." };
+  assert.equal(pickFeedback(review, "kk"), "Дұрыс.");
+  assert.equal(pickFeedback(review, "ru"), "Верно.");
+  assert.equal(pickFeedback({ feedback: "Верно.", feedbackKk: null }, "kk"), "Верно.");
+  assert.equal(pickFeedback({ feedback: "Верно.", feedbackKk: "  " }, "kk"), "Верно.");
+  assert.equal(pickFeedback({ feedback: "Комментарий учителя" }, "kk"), "Комментарий учителя");
+});
+
+import { isSameAnswer } from "../lib/ai/grading";
+
+test("an answer counts as unchanged regardless of line endings and edge whitespace", () => {
+  assert.equal(isSameAnswer("Первая строка\r\nВторая", "Первая строка\nВторая"), true);
+  assert.equal(isSameAnswer("  Горы  ", "Горы"), true);
+  assert.equal(isSameAnswer("Горы", "Горы и равнины"), false);
+  assert.equal(isSameAnswer("", "Горы"), false);
 });
