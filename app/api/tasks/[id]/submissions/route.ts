@@ -1,10 +1,11 @@
 import { Role } from "@prisma/client";
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import { getCurrentUserFromRequest } from "@/lib/auth";
 import { redirectWithError, redirectWithSuccess } from "@/lib/formResponse";
 import { pickFeedback } from "@/lib/ai/feedback";
 import { detectFeedbackLanguage, isSameAnswer } from "@/lib/ai/grading";
-import { isAiGradable, tryAiGrade } from "@/lib/ai/service";
+import { aiGradeSubmission } from "@/lib/ai/submission";
+import { aiGradingEnabled, isAiGradable } from "@/lib/ai/service";
 import { getLocale, getT } from "@/lib/i18n";
 import { parseEntityId } from "@/lib/params";
 import { canOpenGroup } from "@/lib/permissions";
@@ -31,6 +32,8 @@ import {
 } from "@/lib/uploads";
 
 export const runtime = "nodejs";
+// Фоновая ИИ-оценка (after) выполняется в рамках этого лимита, а не в рамках ответа ученику.
+export const maxDuration = 60;
 
 export async function POST(
   request: NextRequest,
@@ -160,9 +163,17 @@ export async function POST(
     const existing = await prisma.review.findUnique({
       where: { submissionId: oldSubmission.id },
     });
+    // Оценки нет (ИИ не успел, был недоступен или упёрся в лимит): повторная отправка запускает
+    // проверку заново. Если оценка уже есть, ИИ не трогаем.
+    const retryAi = !existing && aiGradingEnabled();
+    if (retryAi) {
+      const submissionId = oldSubmission.id;
+      after(() => aiGradeSubmission(submissionId));
+    }
     if (request.headers.get("accept")?.includes("application/json"))
       return NextResponse.json({
         ok: true,
+        aiPending: retryAi,
         review: existing
           ? {
               score: existing.score,
@@ -220,48 +231,13 @@ export async function POST(
     }
   }
 
-  // ИИ-проверка текстовых ответов: предварительная оценка, которую ученик видит сразу.
-  // Решение при этом остаётся «на проверке»: учитель подтверждает или правит оценку.
-  // Если ИИ выключен, не уверен или сбоит, ничего не меняется — ответ ждёт учителя, как раньше.
-  let aiReview: {
-    score: number;
-    feedback: string;
-    feedbackKk: string;
-    aiScored: true;
-    aiNoReference: boolean;
-  } | null = null;
-
-  if (!autoReview && isAiGradable(task.type)) {
-    const group = await prisma.group.findUnique({
-      where: { id: task.groupId },
-      select: { teacherId: true },
-    });
-    const grade = group
-      ? await tryAiGrade({
-          teacherId: group.teacherId,
-          task: {
-            description: task.description,
-            correctAnswer: task.correctAnswer,
-            maxScore: task.maxScore,
-            type: task.type,
-          },
-          answer,
-        })
-      : null;
-
-    if (grade) {
-      aiReview = {
-        score: grade.score,
-        feedback: grade.feedback,
-        feedbackKk: grade.feedbackKk,
-        aiScored: true,
-        aiNoReference: grade.noReference,
-      };
-    }
-  }
+  // ИИ-проверка текстовых ответов идёт в фоне уже после сохранения: ученик не ждёт модель и может
+  // сразу перейти к следующей задаче, а оценка появится на странице, когда будет готова.
+  // Если ИИ выключен, не уверен или сбоит, ничего не меняется: ответ ждёт учителя, как раньше.
+  const wantsAi = !autoReview && isAiGradable(task.type) && aiGradingEnabled();
 
   // Если ученик отправляет ответ повторно, старая проверка больше не актуальна.
-  await prisma.$transaction(async (transaction) => {
+  const savedSubmission = await prisma.$transaction(async (transaction) => {
     if (oldSubmission) {
       await transaction.review.deleteMany({
         where: { submissionId: oldSubmission.id },
@@ -291,33 +267,75 @@ export async function POST(
       await transaction.review.create({
         data: { submissionId: submission.id, ...autoReview },
       });
-    } else if (aiReview) {
-      await transaction.review.create({
-        data: { submissionId: submission.id, ...aiReview },
-      });
     }
 
     if (savedFile && oldSubmission?.filePath) {
       await deleteUploadedFile(oldSubmission.filePath);
     }
+
+    return submission;
   });
+
+  if (wantsAi) {
+    const submissionId = savedSubmission.id;
+    after(() => aiGradeSubmission(submissionId));
+  }
 
   if (request.headers.get("accept")?.includes("application/json"))
     return NextResponse.json({
       ok: true,
-      review: aiReview
-        ? {
-            ...aiReview,
-            // Комментарий ИИ приходит на двух языках; показываем на языке ответа или интерфейса.
-            feedback: pickFeedback(
-              aiReview,
-              detectFeedbackLanguage(answer, task.description, await getLocale()),
-            ),
-          }
-        : autoReview,
+      review: autoReview,
+      // ИИ проверяет в фоне: клиент опрашивает GET и показывает оценку, когда она готова.
+      aiPending: wantsAi,
       maxScore: task.maxScore,
     });
   return redirectWithSuccess(request, backTo, t("ok.answerSubmitted"));
+}
+
+/** Текущая оценка собственного решения ученика: по ней клиент ждёт фоновую проверку ИИ. */
+export async function GET(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> },
+) {
+  const user = await getCurrentUserFromRequest(request);
+  const taskId = parseEntityId((await params).id);
+
+  if (!user || user.role !== Role.STUDENT) {
+    return NextResponse.json({ error: "Нет доступа." }, { status: 403 });
+  }
+  if (taskId === null) {
+    return NextResponse.json({ error: "Задача не найдена." }, { status: 404 });
+  }
+
+  const submission = await prisma.submission.findUnique({
+    where: { taskId_studentId: { taskId, studentId: user.id } },
+    include: {
+      review: true,
+      task: { select: { description: true, maxScore: true } },
+    },
+  });
+  const review = submission?.review;
+
+  return NextResponse.json({
+    ok: true,
+    review:
+      submission && review
+        ? {
+            score: review.score,
+            feedback: pickFeedback(
+              review,
+              detectFeedbackLanguage(
+                submission.answer,
+                submission.task.description,
+                await getLocale(),
+              ),
+            ),
+            aiScored: review.aiScored,
+            aiNoReference: review.aiNoReference,
+          }
+        : null,
+    maxScore: submission?.task.maxScore ?? null,
+  });
 }
 
 /**
