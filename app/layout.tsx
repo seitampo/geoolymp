@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
+import { SiteFooter } from "@/components/SiteFooter";
 import { SubmitGuard } from "@/components/SubmitGuard";
 import { getLocale, getT } from "@/lib/i18n";
 import { siteUrl } from "@/lib/site";
@@ -48,8 +49,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
 
   return (
     <html lang={locale} className={`${golos.variable} ${unbounded.variable}`}>
-      <body className="min-h-screen bg-paper font-sans text-sm text-ink antialiased">
+      <body className="flex min-h-screen flex-col bg-paper font-sans text-sm text-ink antialiased">
         {children}
+        <SiteFooter />
         <SubmitGuard />
       </body>
     </html>

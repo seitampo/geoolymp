@@ -31,5 +31,29 @@ export function privacyContactEmail(): string {
   return process.env.NEXT_PUBLIC_PRIVACY_EMAIL?.trim() || "privacy@geoolymp.kz";
 }
 
+/** Имя автора для подвала. Пусто — блок автора не показывается. */
+export function authorName(): string {
+  return process.env.NEXT_PUBLIC_AUTHOR_NAME?.trim() ?? "";
+}
+
+/**
+ * Контакт автора для подвала: адрес почты, ссылка (https://t.me/..., GitHub и т. п.) или
+ * имя в Telegram (@name). Всё остальное игнорируем: подвал не должен ломаться от опечатки.
+ */
+export function authorContact(
+  raw: string | undefined = process.env.NEXT_PUBLIC_AUTHOR_CONTACT,
+): { href: string; external: boolean } | null {
+  const value = raw?.trim();
+  if (!value) return null;
+  if (/^https?:\/\//i.test(value)) return { href: value, external: true };
+  if (/^@[A-Za-z0-9_]{3,32}$/.test(value)) {
+    return { href: `https://t.me/${value.slice(1)}`, external: true };
+  }
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
+    return { href: `mailto:${value}`, external: false };
+  }
+  return null;
+}
+
 /** Индексируемые страницы: всё остальное — личный кабинет за авторизацией. */
 export const publicRoutes = ["/", "/privacy", "/login", "/register"] as const;

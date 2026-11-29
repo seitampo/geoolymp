@@ -36,3 +36,14 @@ test("solved counts: only full scores, each task once, per student", () => {
   assert.equal(counts.get(2), 1);
   assert.equal(counts.get(3), undefined);
 });
+
+import { authorContact } from "../lib/site";
+
+test("footer contact: email, link and @telegram are accepted, anything else is ignored", () => {
+  assert.deepEqual(authorContact("me@example.com"), { href: "mailto:me@example.com", external: false });
+  assert.deepEqual(authorContact("https://github.com/someone"), { href: "https://github.com/someone", external: true });
+  assert.deepEqual(authorContact(" @asan_geo "), { href: "https://t.me/asan_geo", external: true });
+  for (const bad of ["", "   ", undefined, "javascript:alert(1)", "not a contact", "@ab"]) {
+    assert.equal(authorContact(bad), null, String(bad));
+  }
+});
