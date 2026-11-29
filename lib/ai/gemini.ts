@@ -15,7 +15,8 @@ const ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models";
  * GEMINI_MODEL; список доступных ключу — GET /v1beta/models.
  */
 export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash";
-const TIMEOUT_MS = 12_000;
+// Модель работает в фоне, ученик её не ждёт: таймаут можно сделать щедрым.
+const TIMEOUT_MS = 30_000;
 
 type GeminiOptions = {
   apiKey: string;

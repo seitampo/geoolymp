@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import { aiGradeAttempt } from "@/lib/ai/attempt";
 import { getCurrentUserFromRequest } from "@/lib/auth";
 import { redirectAfterPost, redirectWithError } from "@/lib/formResponse";
@@ -11,6 +11,9 @@ import {
   isTrainingSupportedTaskType,
 } from "@/lib/training";
 import { validateTrainingAnswer } from "@/lib/trainingAnswers";
+
+// Фоновая ИИ-оценка (after) выполняется в рамках этого лимита.
+export const maxDuration = 60;
 
 export async function POST(
   request: NextRequest,
@@ -110,7 +113,7 @@ export async function POST(
   if ("error" in result && result.error) {
     if (result.error === "err.trainingTimeUp") {
       if (await finalizeTrainingAttempt(attemptId)) {
-        await aiGradeAttempt(attemptId);
+        after(() => aiGradeAttempt(attemptId));
       }
     }
     return redirectWithError(request, backTo, t(result.error));
