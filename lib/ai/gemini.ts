@@ -9,8 +9,12 @@ import {
 } from "./grading";
 
 const ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models";
-/** Алиас на актуальную быструю модель; конкретную версию можно закрепить через GEMINI_MODEL. */
-export const DEFAULT_GEMINI_MODEL = "gemini-flash-latest";
+/**
+ * Проверенная на живом ключе быстрая модель. Алиас gemini-flash-latest в проверке отвечал 503 и
+ * таймаутами, а gemini-2.5-flash новым ключам недоступна (404). Другую модель можно задать через
+ * GEMINI_MODEL; список доступных ключу — GET /v1beta/models.
+ */
+export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash";
 const TIMEOUT_MS = 12_000;
 
 type GeminiOptions = {
