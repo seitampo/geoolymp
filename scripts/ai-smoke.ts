@@ -2,7 +2,7 @@
  * Проверка ключа Gemini: отправляет один тестовый ответ и печатает оценку.
  * Не трогает базу данных. Запуск: npm run ai:smoke
  */
-import { createGeminiProvider, DEFAULT_GEMINI_MODEL } from "../lib/ai/gemini";
+import { createGeminiProvider, parseModelList } from "../lib/ai/gemini";
 
 async function main() {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -11,8 +11,8 @@ async function main() {
     process.exit(1);
   }
 
-  const model = process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL;
-  console.log(`Модель: ${model}`);
+  const model = process.env.GEMINI_MODEL;
+  console.log(`Цепочка моделей: ${parseModelList(model).join(" → ")}`);
   const provider = createGeminiProvider({ apiKey, model });
 
   const task = {
