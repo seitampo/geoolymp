@@ -49,6 +49,7 @@ export async function prepareLessonTaskCopy(
         grade: task.grade,
         difficulty: task.difficulty,
         olympiadLevel: task.olympiadLevel,
+        tags: task.tags,
         isPublished: published,
         isLibraryItem: false,
       },

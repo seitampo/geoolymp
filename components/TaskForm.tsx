@@ -3,6 +3,7 @@ import { TaskFields } from "./TaskFields";
 import { FileInput, TextArea, TextInput } from "./FormFields";
 import { Button } from "./Button";
 import { getT } from "@/lib/i18n";
+import { formatTags } from "@/lib/tags";
 import { mapEditorLabels, taskFieldsLabels } from "@/lib/mapLabels";
 import { maxUploadLabel } from "@/lib/uploads";
 import { ActionForm } from "./ActionForm";
@@ -48,6 +49,16 @@ export async function TaskForm({
         name="description"
         defaultValue={task?.description}
       />
+      <div>
+        <TextInput
+          label={t("task.tags")}
+          name="tags"
+          required={false}
+          defaultValue={formatTags(task?.tags ?? [])}
+          placeholder={t("task.tagsPlaceholder")}
+        />
+        <p className="mt-1.5 text-xs text-ink-mute">{t("task.tagsHint")}</p>
+      </div>
       <TaskFields
         labels={fields}
         mapLabels={mapEditorLabels(t)}
