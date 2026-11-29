@@ -13,6 +13,7 @@ export function TextInput({
   min,
   max,
   step,
+  maxLength,
 }: {
   label: string;
   name: string;
@@ -23,6 +24,7 @@ export function TextInput({
   min?: number;
   max?: number;
   step?: number;
+  maxLength?: number;
 }) {
   return (
     <label className="block">
@@ -37,6 +39,7 @@ export function TextInput({
         min={min}
         max={max}
         step={step}
+        maxLength={maxLength}
       />
     </label>
   );

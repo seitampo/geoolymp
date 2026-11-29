@@ -50,6 +50,10 @@ model User {
   email             String                  @unique
   password          String
   role              Role
+  // Публичное имя ученика для одногруппников (настоящее имя видит только учитель).
+  nickname          String?                 @unique
+  // Ученик скрыл свой профиль: одногруппники не видят статистику и значки.
+  profileHidden     Boolean                 @default(false)
   // Подтверждён ли адрес кодом из письма. Новые аккаунты создаются неподтверждёнными
   // и не пускаются дальше формы ввода кода; всем существующим миграция ставит true.
   emailVerified     Boolean                 @default(false)
@@ -61,6 +65,7 @@ model User {
   earnedBadges      EarnedBadge[]
   resetTokens       PasswordResetToken[]
   verificationCodes EmailVerificationCode[]
+  aiUsages          AiUsage[]
 }
 
 // Полученный значок достижения. Каталог значков живёт в коде (lib/achievements.ts);
@@ -167,6 +172,8 @@ model Task {
   mapTargetX          Float?
   mapTargetY          Float?
   mapRadius           Float?
+  // Темы задачи (до 5): по ним ученики ищут задачи в архиве.
+  tags                String[]         @default([])
   group               Group            @relation(fields: [groupId], references: [id], onDelete: Cascade)
   submissions         Submission[]
   setItems            TaskSetItem[]
@@ -220,6 +227,9 @@ model TrainingAnswer {
   // Заполняются при завершении попытки: null — тип без автопроверки (текстовый).
   isCorrect Boolean?
   score     Float           @default(0)
+  // Предварительный балл поставил ИИ (isCorrect остаётся null до проверки учителем).
+  aiScored      Boolean     @default(false)
+  aiNoReference Boolean     @default(false)
   attempt   TrainingAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
   task      Task            @relation(fields: [taskId], references: [id], onDelete: Cascade)
 
@@ -268,6 +278,11 @@ model Review {
   // Когда ученик увидел результат. null — показываем пометку «Новый результат»;
   // при изменении оценки учителем сбрасывается, чтобы пометка появилась снова.
   seenByStudentAt DateTime?
+  // Оценку поставил ИИ: предварительная, ученик видит её сразу, учитель подтверждает или правит.
+  // Сохранение учителем сбрасывает флаг.
+  aiScored        Boolean    @default(false)
+  // У задачи не было эталонного ответа: ИИ оценивал по собственным знаниям.
+  aiNoReference   Boolean    @default(false)
   submission      Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
 }
 
@@ -279,6 +294,16 @@ model LoginAttempt {
   createdAt DateTime @default(now())
 
   @@index([key, createdAt])
+}
+
+// Каждый вызов ИИ-проверки учителя: ограничение по частоте и основа для будущей подписки.
+model AiUsage {
+  id        Int      @id @default(autoincrement())
+  teacherId Int
+  createdAt DateTime @default(now())
+  teacher   User     @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+
+  @@index([teacherId, createdAt])
 }
 
 // Код подтверждения адреса при регистрации: шестизначный, приходит письмом.

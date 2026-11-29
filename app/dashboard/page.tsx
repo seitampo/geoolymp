@@ -31,7 +31,8 @@ export default async function DashboardPage({
   const t = await getT();
   const teacher = user.role === "TEACHER";
   const lessonText = await getLessonText();
-  const groups = await prisma.group.findMany({
+  // Четыре независимых запроса идут одновременно: каждый — отдельный заход к Neon (~100 мс).
+  const groupsPromise = prisma.group.findMany({
     where: teacher
       ? { teacherId: user.id }
       : { memberships: { some: { userId: user.id } } },
@@ -52,7 +53,7 @@ export default async function DashboardPage({
         include: {
           setItems: {
             where: { set: { isPublished: true, trainingMinutes: null } },
-            select: { setId: true },
+            select: { setId: true, set: { select: { title: true } } },
           },
           submissions: {
             where: { studentId: user.id },
@@ -62,16 +63,17 @@ export default async function DashboardPage({
       },
     },
   });
-  const groupIds = groups.map((group) => group.id);
-  const results = teacher
-    ? []
-    : await prisma.review.findMany({
+  // Группы ученика — это его членства, поэтому от списка групп запросы ниже не зависят.
+  const memberGroup = { memberships: { some: { userId: user.id } } };
+  const resultsPromise = teacher
+    ? Promise.resolve([])
+    : prisma.review.findMany({
         where: {
           seenByStudentAt: null,
           submission: {
             studentId: user.id,
             task: {
-              groupId: { in: groupIds },
+              group: memberGroup,
               AND: [publishedTaskWhere(), notInTrainingSetFilter],
             },
           },
@@ -93,26 +95,33 @@ export default async function DashboardPage({
         orderBy: { id: "desc" },
         take: 5,
       });
-  const ongoing = teacher
-    ? null
-    : await prisma.trainingAttempt.findFirst({
+  const ongoingPromise = teacher
+    ? Promise.resolve(null)
+    : prisma.trainingAttempt.findFirst({
         where: {
           studentId: user.id,
           finishedAt: null,
-          set: { groupId: { in: groupIds }, isPublished: true },
+          set: { group: memberGroup, isPublished: true },
         },
         include: { set: true },
         orderBy: { startedAt: "desc" },
       });
-  let achievements: { earned: number; streak: number } | null = null;
-  if (!teacher) {
-    const stats = await computeAchievementStats(user.id);
-    await awardEarnedBadges(user.id, stats);
-    achievements = {
-      earned: await prisma.earnedBadge.count({ where: { userId: user.id } }),
-      streak: stats.currentStreak,
-    };
-  }
+  const achievementsPromise = teacher
+    ? Promise.resolve(null)
+    : (async () => {
+        const stats = await computeAchievementStats(user.id);
+        await awardEarnedBadges(user.id, stats);
+        return {
+          earned: await prisma.earnedBadge.count({ where: { userId: user.id } }),
+          streak: stats.currentStreak,
+        };
+      })();
+  const [groups, results, ongoing, achievements] = await Promise.all([
+    groupsPromise,
+    resultsPromise,
+    ongoingPromise,
+    achievementsPromise,
+  ]);
   const nextGroup =
     groups.find((group) =>
       group.tasks.some(
@@ -154,6 +163,14 @@ export default async function DashboardPage({
             {t(teacher ? "ui.teacherSubtitle" : "ui.studentSubtitle")}
           </p>
         </div>
+        {!teacher && !user.nickname && (
+          <Link
+            href="/profile"
+            className="block rounded-xl border border-gold/40 bg-gold-soft p-4 text-sm font-medium text-gold-text"
+          >
+            {t("profile.setNickPrompt")} →
+          </Link>
+        )}
         {!teacher && resumeHref && (
           <section className="flex flex-col justify-between gap-5 rounded-2xl bg-navy p-6 text-white sm:flex-row sm:items-center sm:p-7">
             <div className="min-w-0">
@@ -161,10 +178,17 @@ export default async function DashboardPage({
                 {t("ui.continue")}
               </p>
               <h2 className="mt-2 text-lg font-semibold">
-                {ongoing?.set.title ?? nextTask?.title ?? nextGroup.name}
+                {ongoing?.set.title ??
+                  nextTask?.setItems[0]?.set.title ??
+                  nextTask?.title ??
+                  nextGroup.name}
               </h2>
               <p className="mt-1 text-sm text-white/75">
-                {ongoing ? t("ui.trainingHint") : nextGroup?.name}
+                {ongoing
+                  ? t("ui.trainingHint")
+                  : nextTask
+                    ? t("ui.nextTask") + ": " + nextTask.title + " · " + nextGroup.name
+                    : nextGroup?.name}
               </p>
             </div>
             <Link
@@ -174,6 +198,17 @@ export default async function DashboardPage({
               {t("ui.continue")} →
             </Link>
           </section>
+        )}
+        {!teacher && (
+          <Link
+            href="/archive"
+            className={`${cardClasses} block transition hover:border-navy/40 hover:shadow-md`}
+          >
+            <h2 className="font-semibold text-ink">{t("archive.title")}</h2>
+            <p className="mt-1 text-sm text-ink-soft">
+              {t("archive.cardHint")}
+            </p>
+          </Link>
         )}
         {results.length > 0 && (
           <section className={cardClasses}>

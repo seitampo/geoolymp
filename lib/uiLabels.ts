@@ -37,5 +37,7 @@ export function editorLabels(t: TFunction) {
     of: t("stats.of"),
     fileHint: t("ui.fileHint"),
     storageError: t("ui.storageError"),
+    aiNote: t("ai.note"),
+    aiNoReference: t("ai.noReference"),
   };
 }

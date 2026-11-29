@@ -85,8 +85,9 @@ export function parseTrainingMinutes(value: string): number | null | undefined {
  * и фиксация времени окончания. Вызывается кнопкой «Завершить» и автоматически,
  * когда сервер видит истёкший дедлайн. Идемпотентна.
  */
-export async function finalizeTrainingAttempt(attemptId: number) {
-  await prisma.$transaction(
+/** Возвращает true, если попытка завершена именно этим вызовом (а не была завершена раньше). */
+export async function finalizeTrainingAttempt(attemptId: number): Promise<boolean> {
+  return prisma.$transaction(
     async (transaction) => {
       await transaction.$queryRaw`SELECT id FROM "TrainingAttempt" WHERE id = ${attemptId} FOR UPDATE`;
       const attempt = await transaction.trainingAttempt.findUnique({
@@ -98,7 +99,7 @@ export async function finalizeTrainingAttempt(attemptId: number) {
       });
 
       if (!attempt || attempt.finishedAt) {
-        return;
+        return false;
       }
 
       const now = new Date();
@@ -143,6 +144,7 @@ export async function finalizeTrainingAttempt(attemptId: number) {
         where: { id: attemptId },
         data: { finishedAt },
       });
+      return true;
     },
     { timeout: 15_000 },
   );

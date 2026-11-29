@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { aiGradeAttempt } from "@/lib/ai/attempt";
 import { getCurrentUserFromRequest } from "@/lib/auth";
 import { redirectAfterPost, redirectWithError } from "@/lib/formResponse";
 import { getT } from "@/lib/i18n";
@@ -107,8 +108,11 @@ export async function POST(
     { timeout: 15_000 },
   );
   if ("error" in result && result.error) {
-    if (result.error === "err.trainingTimeUp")
-      await finalizeTrainingAttempt(attemptId);
+    if (result.error === "err.trainingTimeUp") {
+      if (await finalizeTrainingAttempt(attemptId)) {
+        await aiGradeAttempt(attemptId);
+      }
+    }
     return redirectWithError(request, backTo, t(result.error));
   }
   return redirectAfterPost(request, backTo);
