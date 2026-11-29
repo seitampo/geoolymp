@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
-import { prepareBuild } from "../scripts/prepare-build.mjs";
+import { prepareBuild, withConnectionRetry } from "../scripts/prepare-build.mjs";
 
 function fixture({ pending = true, backupError, schemaError } = {}) {
   const calls = [];
@@ -82,4 +82,57 @@ test("ordinary local builds never apply deployment migrations", async () => {
   const { calls, options } = fixture();
   await prepareBuild({ ...options, deploy: false });
   assert.deepEqual(calls, ["generate"]);
+});
+
+function unreachable() {
+  const error = new Error("Can't reach database server");
+  error.name = "PrismaClientInitializationError";
+  return error;
+}
+
+test("deployment preparation waits for a sleeping database instead of failing the build", async () => {
+  const { calls, options } = fixture();
+  let attempts = 0;
+  options.wait = async () => {};
+  options.createClient = async (url) => ({
+    $queryRaw: async () => {
+      attempts += 1;
+      if (attempts <= 2) throw unreachable();
+      return [];
+    },
+    $disconnect: async () => {
+      calls.push("disconnect " + url);
+    },
+  });
+  await prepareBuild(options);
+  assert.equal(attempts, 3);
+  assert.ok(calls.includes("migrate deploy"));
+});
+
+test("connection retries are bounded and other errors are not retried", async () => {
+  let attempts = 0;
+  await assert.rejects(
+    withConnectionRetry(
+      async () => {
+        attempts += 1;
+        throw unreachable();
+      },
+      { wait: async () => {}, log: () => {} },
+    ),
+    /reach database/,
+  );
+  assert.equal(attempts, 5, "first try plus four retries");
+
+  attempts = 0;
+  await assert.rejects(
+    withConnectionRetry(
+      async () => {
+        attempts += 1;
+        throw new Error("syntax error");
+      },
+      { wait: async () => {}, log: () => {} },
+    ),
+    /syntax error/,
+  );
+  assert.equal(attempts, 1, "a real error fails the build immediately");
 });
