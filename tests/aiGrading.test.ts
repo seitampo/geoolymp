@@ -177,3 +177,23 @@ test("a pending answer without a teacher or AI review is still pending", () => {
     "solved",
   );
 });
+
+import { detectFeedbackLanguage } from "../lib/ai/grading";
+
+test("feedback language: a Kazakh answer or task wins over the interface language", () => {
+  assert.equal(detectFeedbackLanguage("Оңтүстік-шығыста таулар бар", "Объясните рельеф", "ru"), "kk");
+  assert.equal(detectFeedbackLanguage("Потому что там горы", "Қазақстанның рельефі неге әртүрлі?", "ru"), "kk");
+  assert.equal(detectFeedbackLanguage("Потому что там горы", "Объясните рельеф", "ru"), "ru");
+});
+
+test("feedback language: without Kazakh letters the interface language decides", () => {
+  assert.equal(detectFeedbackLanguage("Потому что там горы", "Объясните рельеф", "kk"), "kk");
+  assert.equal(detectFeedbackLanguage("", "", "ru"), "ru");
+  // Одна казахская буква в условии — слишком слабый признак (может быть опечатка или цитата).
+  assert.equal(detectFeedbackLanguage("Горы", "Объясните, почему ә", "ru"), "ru");
+});
+
+test("the system prompt forbids mixing languages", () => {
+  assert.ok(buildSystemPrompt({ ...request, language: "kk" }).includes("Пиши только на казахском языке"));
+  assert.ok(buildSystemPrompt(request).includes("Пиши только на русском языке"));
+});
