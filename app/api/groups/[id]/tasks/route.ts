@@ -4,6 +4,7 @@ import { getCurrentUserFromRequest } from "@/lib/auth";
 import { redirectWithError, redirectWithSuccess } from "@/lib/formResponse";
 import { getT } from "@/lib/i18n";
 import { parseEntityId } from "@/lib/params";
+import { parseTags } from "@/lib/tags";
 import { prisma } from "@/lib/prisma";
 import { prepareTaskExplanation } from "@/lib/taskExplanation";
 import { isTrainingSupportedTaskType } from "@/lib/training";
@@ -203,6 +204,7 @@ export async function POST(
       data: {
         groupId,
         isPublished: targetSet?.isPublished ?? false,
+        tags: parseTags(String(formData.get("tags") ?? "")),
         title,
         description,
         maxScore,

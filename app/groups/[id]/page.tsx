@@ -30,6 +30,7 @@ import {
 } from "@/components/FormFields";
 import { AutoSubmitForm } from "@/components/AutoSubmitForm";
 import { Header } from "@/components/Header";
+import { groupSolvedCounts } from "@/lib/groupSolved";
 import { TaskWorkspace } from "@/components/TaskWorkspace";
 import { studentTaskStatus, type StudentTaskStatus } from "@/lib/taskStatus";
 import { workspaceLabels } from "@/lib/uiLabels";
@@ -229,6 +230,8 @@ export default async function GroupPage({
                 select: {
                   id: true,
                   name: true,
+                  nickname: true,
+                  profileHidden: true,
                   submissions: {
                     where: { task: { groupId }, status: "REVIEWED" },
                     select: { review: { select: { score: true } } },
@@ -269,6 +272,7 @@ export default async function GroupPage({
     teacherGroups,
     viewedMaterialIds,
     membersCount,
+    solvedCounts,
   ] = await Promise.all([
     activeTab === "sets"
       ? prisma.taskSet.findMany({
@@ -363,6 +367,13 @@ export default async function GroupPage({
     needTasks
       ? prisma.membership.count({ where: { groupId } })
       : Promise.resolve(0),
+    // Сколько задач решил каждый ученик в этой группе (для списка учеников).
+    needMembers
+      ? groupSolvedCounts(
+          groupId,
+          group.memberships.map((membership) => membership.userId),
+        )
+      : Promise.resolve(new Map<number, number>()),
   ]);
 
   const summaries = lessons.map((lesson) =>
@@ -546,6 +557,8 @@ export default async function GroupPage({
             memberships={group.memberships}
             isTeacher={isTeacher}
             groupId={group.id}
+            viewerId={user.id}
+            solvedCounts={solvedCounts}
             t={t}
           />
         )}
@@ -1475,6 +1488,14 @@ function SubmissionsTab({
             action={`/api/submissions/${submission.id}/review`}
             method="post"
           >
+            {submission.review?.aiScored && (
+              <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                <span className="font-semibold">{t("ai.badge")}.</span>{" "}
+                {submission.review.aiNoReference
+                  ? t("ai.noReference")
+                  : t("ai.note")}
+              </p>
+            )}
             <TextInput
               label={`${t("sub.scoreOfPrefix")} ${submission.task.maxScore}`}
               name="score"
@@ -1489,7 +1510,9 @@ function SubmissionsTab({
               name="feedback"
               defaultValue={submission.review?.feedback}
             />
-            <Button className="w-fit">{t("sub.saveReview")}</Button>
+            <Button className="w-fit">
+              {submission.review?.aiScored ? t("ai.confirm") : t("sub.saveReview")}
+            </Button>
           </form>
         );
 
@@ -1675,11 +1698,15 @@ function MembersTab({
   memberships,
   isTeacher,
   groupId,
+  viewerId,
+  solvedCounts,
   t,
 }: {
   memberships: GroupForPage["memberships"];
   isTeacher: boolean;
   groupId: number;
+  viewerId: number;
+  solvedCounts: Map<number, number>;
   t: TFunction;
 }) {
   if (memberships.length === 0) {
@@ -1706,20 +1733,31 @@ function MembersTab({
       )}
       <div className="overflow-hidden rounded-xl border border-line bg-white shadow-sm">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[480px] text-sm">
+          <table className="w-full min-w-[320px] text-sm">
             <thead>
               <tr className="border-b border-line bg-paper text-left text-xs font-medium uppercase tracking-wide text-ink-mute">
                 <th className="px-4 py-3">{t("member.student")}</th>
-                <th className="px-4 py-3">{t("member.reviewed")}</th>
-                <th className="px-4 py-3">{t("member.totalScore")}</th>
-                {isTeacher && (
-                  <th className="px-4 py-3">{t("member.actions")}</th>
+                {isTeacher ? (
+                  <>
+                    <th className="px-4 py-3">{t("member.reviewed")}</th>
+                    <th className="px-4 py-3">{t("member.totalScore")}</th>
+                    <th className="px-4 py-3">{t("member.actions")}</th>
+                  </>
+                ) : (
+                  <th className="px-4 py-3">{t("member.solved")}</th>
                 )}
               </tr>
             </thead>
             <tbody className="divide-y divide-line/70">
               {memberships.map((membership) => {
-                const reviewed = membership.user.submissions.filter(
+                const member = membership.user;
+                const isSelf = member.id === viewerId;
+                // Одногруппники не видят чужой скрытый профиль; учитель и сам ученик видят всё.
+                const visible = isTeacher || isSelf || !member.profileHidden;
+                const nickname = member.nickname ?? t("profile.noNick");
+                const profileHref = `/groups/${groupId}/members/${member.id}`;
+
+                const reviewed = member.submissions.filter(
                   (submission) => submission.review,
                 );
                 const totalScore = reviewed.reduce(
@@ -1728,25 +1766,52 @@ function MembersTab({
                 );
 
                 return (
-                  <tr key={membership.user.id}>
+                  <tr key={member.id}>
                     <td className="px-4 py-3 font-medium text-ink">
-                      {membership.user.name}
-                    </td>
-                    <td className="px-4 py-3 text-ink-soft">
-                      {reviewed.length}
-                    </td>
-                    <td className="px-4 py-3 text-ink-soft">{totalScore}</td>
-                    {isTeacher && (
-                      <td className="px-4 py-3">
-                        <form
-                          action={`/api/memberships/${membership.id}/delete`}
-                          method="post"
-                          data-confirm={t("member.removeConfirm")}
+                      {visible ? (
+                        <Link
+                          href={profileHref}
+                          className="text-navy hover:underline"
                         >
-                          <Button variant="danger" size="sm">
-                            {t("member.remove")}
-                          </Button>
-                        </form>
+                          {isTeacher ? member.name : nickname}
+                        </Link>
+                      ) : (
+                        nickname
+                      )}
+                      {isTeacher && member.nickname && (
+                        <span className="ml-2 text-xs font-normal text-ink-mute">
+                          {member.nickname}
+                        </span>
+                      )}
+                      {isSelf && (
+                        <span className="ml-2 text-xs font-normal text-ink-mute">
+                          ({t("profile.you")})
+                        </span>
+                      )}
+                    </td>
+                    {isTeacher ? (
+                      <>
+                        <td className="px-4 py-3 text-ink-soft">
+                          {reviewed.length}
+                        </td>
+                        <td className="px-4 py-3 text-ink-soft">
+                          {totalScore}
+                        </td>
+                        <td className="px-4 py-3">
+                          <form
+                            action={`/api/memberships/${membership.id}/delete`}
+                            method="post"
+                            data-confirm={t("member.removeConfirm")}
+                          >
+                            <Button variant="danger" size="sm">
+                              {t("member.remove")}
+                            </Button>
+                          </form>
+                        </td>
+                      </>
+                    ) : (
+                      <td className="px-4 py-3 text-ink-soft">
+                        {visible ? (solvedCounts.get(member.id) ?? 0) : "—"}
                       </td>
                     )}
                   </tr>
