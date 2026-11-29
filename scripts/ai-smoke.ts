@@ -18,7 +18,6 @@ async function main() {
   const task = {
     task: "Объясните, почему юго-восток Казахстана имеет более высокогорный рельеф, чем север и запад страны.",
     maxScore: 10,
-    language: "ru" as const,
   };
 
   const cases = [
@@ -58,7 +57,8 @@ async function main() {
       });
       console.log(`\n[${testCase.label}]`);
       console.log(`  балл: ${result.score} из ${task.maxScore}, уверенность: ${result.confidence}`);
-      console.log(`  комментарий: ${result.feedback}`);
+      console.log(`  комментарий (ru): ${result.feedback}`);
+      console.log(`  комментарий (kk): ${result.feedbackKk || "(нет)"}`);
     } catch (error) {
       console.error(`\n[${testCase.label}] ошибка:`, error instanceof Error ? error.message : error);
     }
