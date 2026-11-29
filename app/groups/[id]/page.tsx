@@ -1670,6 +1670,14 @@ function ReviewQueue({
           method="post"
         >
           <input type="hidden" name="filter" value="pending" />
+          {current.review?.aiScored && (
+            <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
+              <span className="font-semibold">{t("ai.badge")}.</span>{" "}
+              {current.review.aiNoReference
+                ? t("ai.noReference")
+                : t("ai.note")}
+            </p>
+          )}
           <TextInput
             label={`${t("sub.scoreOfPrefix")} ${current.task.maxScore}`}
             name="score"
@@ -1677,10 +1685,17 @@ function ReviewQueue({
             type="number"
             min={0}
             max={current.task.maxScore}
+            defaultValue={current.review?.score}
           />
-          <TextArea label={t("sub.feedback")} name="feedback" />
+          <TextArea
+            label={t("sub.feedback")}
+            name="feedback"
+            defaultValue={current.review?.feedback}
+          />
           <div className="flex flex-wrap gap-2">
-            <Button className="w-fit">{t("queue.saveNext")}</Button>
+            <Button className="w-fit">
+              {current.review?.aiScored ? t("ai.confirm") : t("queue.saveNext")}
+            </Button>
             <LinkButton
               href={`/groups/${groupId}?tab=submissions&filter=pending&after=${current.id}`}
               variant="secondary"
