@@ -239,3 +239,95 @@ test("a background AI grade is applied only to the same answer and only if nobod
   assert.equal(canApplyAiGrade(before, { answer: "Горы", hasReview: true }), false, "a teacher or auto-check already graded it");
   assert.equal(canApplyAiGrade(before, null), false, "the submission is gone");
 });
+
+import { canTryNextModel, parseModelList, DEFAULT_GEMINI_MODELS } from "../lib/ai/gemini";
+
+const okBody = JSON.stringify({
+  candidates: [{ content: { parts: [{ text: '{"score": 6, "feedbackRu": "Ок.", "feedbackKk": "Жақсы.", "confidence": "high"}' }] } }],
+});
+
+function chainFetch(statusByModel: Record<string, number>, calls: string[]) {
+  return (async (url: string) => {
+    const model = decodeURIComponent(String(url).split("/models/")[1].split(":")[0]);
+    calls.push(model);
+    const status = statusByModel[model] ?? 200;
+    return new Response(status === 200 ? okBody : "{}", { status });
+  }) as unknown as typeof fetch;
+}
+
+test("model list parsing: comma separated, trimmed, deduplicated, empty means the default chain", () => {
+  assert.deepEqual(parseModelList(" a, b ,a,, c "), ["a", "b", "c"]);
+  assert.deepEqual(parseModelList(""), DEFAULT_GEMINI_MODELS);
+  assert.deepEqual(parseModelList(undefined), DEFAULT_GEMINI_MODELS);
+  assert.ok(DEFAULT_GEMINI_MODELS.at(-1)?.includes("lite"), "the lenient Lite models go last");
+});
+
+test("the provider falls through the chain on 429 and 503 and returns the first model that answers", async () => {
+  const calls: string[] = [];
+  const provider = createGeminiProvider({
+    apiKey: "k",
+    model: "m1,m2,m3,m4",
+    fetchImpl: chainFetch({ m1: 429, m2: 503, m3: 200 }, calls),
+  });
+  const result = await provider.grade(request);
+  assert.equal(result.score, 6);
+  assert.deepEqual(calls, ["m1", "m2", "m3"], "m4 is never reached");
+});
+
+test("a model that just hit its limit is skipped for a while, not retried on every request", async () => {
+  const calls: string[] = [];
+  let time = 1_000_000;
+  const provider = createGeminiProvider({
+    apiKey: "k",
+    model: "m1,m2",
+    now: () => time,
+    fetchImpl: chainFetch({ m1: 429 }, calls),
+  });
+  await provider.grade(request);
+  await provider.grade(request);
+  assert.deepEqual(calls, ["m1", "m2", "m2"], "the second request goes straight to m2");
+  time += 6 * 60_000; // пауза прошла
+  await provider.grade(request);
+  assert.deepEqual(calls, ["m1", "m2", "m2", "m1", "m2"], "after the pause m1 is tried again");
+});
+
+test("a bad key or request is not retried on other models, and exhausting the chain reports the last error", async () => {
+  const calls: string[] = [];
+  const bad = createGeminiProvider({ apiKey: "k", model: "m1,m2", fetchImpl: chainFetch({ m1: 403 }, calls) });
+  await assert.rejects(bad.grade(request), (error) => error instanceof AiGradingError && error.status === 403);
+  assert.deepEqual(calls, ["m1"]);
+
+  const all: string[] = [];
+  const exhausted = createGeminiProvider({ apiKey: "k", model: "m1,m2", fetchImpl: chainFetch({ m1: 429, m2: 503 }, all) });
+  await assert.rejects(exhausted.grade(request), (error) => error instanceof AiGradingError && error.status === 503);
+  assert.deepEqual(all, ["m1", "m2"]);
+});
+
+test("which errors allow the next model", () => {
+  const providerError = (status?: number) => new AiGradingError("provider_error", "x", status);
+  for (const status of [404, 429, 500, 503, 504, undefined]) assert.equal(canTryNextModel(providerError(status)), true, String(status));
+  for (const status of [400, 401, 403]) assert.equal(canTryNextModel(providerError(status)), false, String(status));
+  assert.equal(canTryNextModel(new AiGradingError("invalid_response", "x")), true);
+  assert.equal(canTryNextModel(new Error("boom")), false);
+});
+
+import { attemptTimeout, cooldownFor } from "../lib/ai/gemini";
+
+test("the time budget is shared between the remaining models so the backups always get a turn", () => {
+  // 55 с на 5 моделей: каждой по 11 с, а не 25 с первым трём.
+  assert.equal(attemptTimeout(55_000, 5), 11_000);
+  assert.equal(attemptTimeout(33_000, 3), 11_000);
+  // Последняя модель получает всё оставшееся, но не больше потолка.
+  assert.equal(attemptTimeout(20_000, 1), 20_000);
+  assert.equal(attemptTimeout(55_000, 1), 25_000);
+  // Слишком мало времени не делим на крохи, но и не берём больше остатка.
+  assert.equal(attemptTimeout(8_000, 5), 5_000);
+  assert.equal(attemptTimeout(4_000, 5), 4_000);
+});
+
+test("a model that failed is set aside: a limit for minutes, an overload or timeout for a minute", () => {
+  assert.equal(cooldownFor(429), 5 * 60_000);
+  assert.equal(cooldownFor(404), 30 * 60_000);
+  assert.equal(cooldownFor(503), 60_000);
+  assert.equal(cooldownFor(undefined), 60_000);
+});
