@@ -2,6 +2,8 @@ import { Role } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUserFromRequest } from "@/lib/auth";
 import { redirectWithError, redirectWithSuccess } from "@/lib/formResponse";
+import { pickFeedback } from "@/lib/ai/feedback";
+import { detectFeedbackLanguage, isSameAnswer } from "@/lib/ai/grading";
 import { isAiGradable, tryAiGrade } from "@/lib/ai/service";
 import { getLocale, getT } from "@/lib/i18n";
 import { parseEntityId } from "@/lib/params";
@@ -147,6 +149,36 @@ export async function POST(
     return redirectWithError(request, backTo, t("err.answerContent"));
   }
 
+  // Текстовый ответ не изменился: ничего не пересчитываем и заново в ИИ не отправляем,
+  // показываем то, что уже есть (оценку ИИ или учителя).
+  if (
+    oldSubmission &&
+    isAiGradable(task.type) &&
+    isSameAnswer(answer, oldSubmission.answer) &&
+    !(file instanceof File && file.size > 0)
+  ) {
+    const existing = await prisma.review.findUnique({
+      where: { submissionId: oldSubmission.id },
+    });
+    if (request.headers.get("accept")?.includes("application/json"))
+      return NextResponse.json({
+        ok: true,
+        review: existing
+          ? {
+              score: existing.score,
+              feedback: pickFeedback(
+                existing,
+                detectFeedbackLanguage(answer, task.description, await getLocale()),
+              ),
+              aiScored: existing.aiScored,
+              aiNoReference: existing.aiNoReference,
+            }
+          : null,
+        maxScore: task.maxScore,
+      });
+    return redirectWithSuccess(request, backTo, t("ok.answerSubmitted"));
+  }
+
   const savedFile =
     file instanceof File && file.size > 0
       ? await saveUploadedFile(file, "submissions")
@@ -194,6 +226,7 @@ export async function POST(
   let aiReview: {
     score: number;
     feedback: string;
+    feedbackKk: string;
     aiScored: true;
     aiNoReference: boolean;
   } | null = null;
@@ -213,7 +246,6 @@ export async function POST(
             type: task.type,
           },
           answer,
-          language: await getLocale(),
         })
       : null;
 
@@ -221,6 +253,7 @@ export async function POST(
       aiReview = {
         score: grade.score,
         feedback: grade.feedback,
+        feedbackKk: grade.feedbackKk,
         aiScored: true,
         aiNoReference: grade.noReference,
       };
@@ -272,7 +305,16 @@ export async function POST(
   if (request.headers.get("accept")?.includes("application/json"))
     return NextResponse.json({
       ok: true,
-      review: autoReview ?? aiReview,
+      review: aiReview
+        ? {
+            ...aiReview,
+            // Комментарий ИИ приходит на двух языках; показываем на языке ответа или интерфейса.
+            feedback: pickFeedback(
+              aiReview,
+              detectFeedbackLanguage(answer, task.description, await getLocale()),
+            ),
+          }
+        : autoReview,
       maxScore: task.maxScore,
     });
   return redirectWithSuccess(request, backTo, t("ok.answerSubmitted"));
