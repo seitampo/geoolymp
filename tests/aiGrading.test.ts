@@ -331,3 +331,25 @@ test("a model that failed is set aside: a limit for minutes, an overload or time
   assert.equal(cooldownFor(503), 60_000);
   assert.equal(cooldownFor(undefined), 60_000);
 });
+
+test("the error log carries Google's reason but never the API key", async () => {
+  const key = "AQ.secret-key-123";
+  const provider = createGeminiProvider({
+    apiKey: key,
+    model: "m1",
+    fetchImpl: (async () =>
+      new Response(
+        JSON.stringify({ error: { status: "INVALID_ARGUMENT", message: `API key not valid (${key}). Please pass a valid API key.` } }),
+        { status: 400 },
+      )) as unknown as typeof fetch,
+  });
+  await assert.rejects(provider.grade(request), (error) => {
+    assert.ok(error instanceof AiGradingError);
+    assert.equal(error.status, 400);
+    assert.ok(error.message.includes("INVALID_ARGUMENT"));
+    assert.ok(error.message.includes("API key not valid"));
+    assert.ok(!error.message.includes(key), "the key must never reach the log");
+    return true;
+  });
+});
+

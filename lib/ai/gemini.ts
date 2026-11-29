@@ -151,9 +151,23 @@ export function createGeminiProvider(options: GeminiOptions): GradingProvider {
     }
 
     if (!response.ok) {
+      // Текст ошибки Google (неверный ключ, регион, оплата и т. д.) попадает в лог: по одному
+      // числу 400 причину не понять. Ключ из текста вычищаем на всякий случай.
+      let detail = "";
+      try {
+        const errorBody = (await response.json()) as { error?: { message?: string; status?: string } };
+        detail = [errorBody?.error?.status, errorBody?.error?.message]
+          .filter(Boolean)
+          .join(": ")
+          .replaceAll(options.apiKey, "<key>")
+          .replace(/\s+/g, " ")
+          .slice(0, 240);
+      } catch {
+        /* тело не JSON — оставляем только статус */
+      }
       throw new AiGradingError(
         "provider_error",
-        `Gemini (${model}) вернул ошибку ${response.status}.`,
+        `Gemini (${model}) вернул ошибку ${response.status}${detail ? ` (${detail})` : ""}.`,
         response.status,
       );
     }
