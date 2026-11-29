@@ -116,6 +116,45 @@ export function tagCounts(items: ArchiveItem[]) {
   );
 }
 
+export type WeakTopic = {
+  tag: string;
+  /** Сколько задач по теме решено с ошибкой или не на полный балл. */
+  mistakes: number;
+  /** Сколько задач по теме уже проверено (решено, с ошибкой или частично). */
+  attempted: number;
+};
+
+/**
+ * Темы, где у ученика больше всего ошибок: считаются только уже проверенные задачи
+ * (неотправленные и ожидающие проверки ничего не говорят о знаниях). Оценка ИИ засчитывается
+ * так же, как оценка учителя. Сначала темы с большим числом ошибок, при равенстве — с большей
+ * долей ошибок. Темы без единой ошибки не показываются.
+ */
+export function weakTopics(items: ArchiveItem[], limit = 5): WeakTopic[] {
+  const stats = new Map<string, WeakTopic>();
+
+  for (const item of items) {
+    if (item.status === "not-submitted" || item.status === "pending") continue;
+    for (const tag of item.tags) {
+      const key = tagKey(tag);
+      const entry = stats.get(key) ?? { tag, mistakes: 0, attempted: 0 };
+      entry.attempted += 1;
+      if (item.status === "wrong" || item.status === "partial") entry.mistakes += 1;
+      stats.set(key, entry);
+    }
+  }
+
+  return [...stats.values()]
+    .filter((entry) => entry.mistakes > 0)
+    .sort(
+      (a, b) =>
+        b.mistakes - a.mistakes ||
+        b.mistakes / b.attempted - a.mistakes / a.attempted ||
+        a.tag.localeCompare(b.tag, "ru"),
+    )
+    .slice(0, limit);
+}
+
 export const ARCHIVE_PAGE_SIZE = 20;
 
 export function paginate<T>(items: T[], page: number, size = ARCHIVE_PAGE_SIZE) {
