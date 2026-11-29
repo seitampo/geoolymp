@@ -29,6 +29,8 @@ export type EditorLabels = {
   of: string;
   fileHint: string;
   storageError: string;
+  aiNote: string;
+  aiNoReference: string;
 };
 
 export function AnswerFields({
@@ -160,6 +162,8 @@ export function AnswerEditor({
     score: number;
     feedback: string;
     maxScore: number;
+    aiScored?: boolean;
+    aiNoReference?: boolean;
   } | null>(null);
   const submitting = useRef(false);
   useEffect(() => {
@@ -258,6 +262,12 @@ export function AnswerEditor({
             <p className="mt-1 font-medium">
               {labels.score}: {result.score} {labels.of} {result.maxScore}.{" "}
               {result.feedback}
+            </p>
+          )}
+          {result?.aiScored && !failed && (
+            <p className="mt-1 text-xs">
+              {labels.aiNote}
+              {result.aiNoReference ? " " + labels.aiNoReference : ""}
             </p>
           )}
         </div>

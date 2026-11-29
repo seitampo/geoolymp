@@ -196,7 +196,9 @@ export async function TaskCard({
           )}
           {!isTeacher && (
             <TaskStatusBadge
-              status={submission?.status ?? null}
+              status={
+                submission?.review?.aiScored ? "REVIEWED" : (submission?.status ?? null)
+              }
               score={submission?.review?.score ?? null}
               maxScore={task.maxScore}
             />
@@ -330,6 +332,8 @@ async function StudentSubmissionBlock({
 }) {
   const t = await getT();
   const isReviewed = submission.status === "REVIEWED";
+  // Предварительная оценка ИИ: балл виден сразу, а решение ещё ждёт учителя.
+  const aiPreliminary = !isReviewed && Boolean(submission.review?.aiScored);
 
   return (
     <div className="space-y-3">
@@ -338,7 +342,11 @@ async function StudentSubmissionBlock({
           <p className="text-sm font-semibold text-ink">
             {t("student.yourAnswer")}
           </p>
-          <SubmissionStatusBadge status={submission.status} />
+          {aiPreliminary ? (
+            <Badge tone="amber">{t("ai.studentBadge")}</Badge>
+          ) : (
+            <SubmissionStatusBadge status={submission.status} />
+          )}
         </div>
 
         {isMapTask(task.type) && task.imagePath ? (
@@ -382,7 +390,7 @@ async function StudentSubmissionBlock({
           </a>
         )}
 
-        {isReviewed ? (
+        {isReviewed || aiPreliminary ? (
           <div className="mt-3 space-y-1 border-t border-line pt-3 text-sm text-ink-soft">
             <p>
               {t("student.score")}:{" "}
@@ -395,6 +403,14 @@ async function StudentSubmissionBlock({
               {t("student.comment")}:{" "}
               {submission.review?.feedback || t("student.none")}
             </p>
+            {aiPreliminary && (
+              <p className="text-xs text-ink-mute">
+                {t("ai.note")}
+                {submission.review?.aiNoReference
+                  ? " " + t("ai.noReference")
+                  : ""}
+              </p>
+            )}
           </div>
         ) : (
           <p className="mt-3 text-sm text-ink-mute">

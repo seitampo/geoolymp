@@ -14,6 +14,36 @@ function runPrisma(...args) {
   if (result.status !== 0) throw new Error("Prisma preparation failed.");
 }
 
+const isUnreachable = (error) =>
+  error?.name === "PrismaClientInitializationError" || error?.code === "P1001";
+
+/**
+ * Neon усыпляет базу после простоя, и первый запрос сборки падает с «Can't reach database
+ * server». Повторяем только эту ошибку и только несколько раз: настоящие ошибки схемы и SQL
+ * сразу прерывают сборку, как и раньше.
+ */
+export async function withConnectionRetry(
+  operation,
+  {
+    retries = 4,
+    delayMs = 4000,
+    wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    log = console.log,
+  } = {},
+) {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await operation();
+    } catch (error) {
+      if (!isUnreachable(error) || attempt >= retries) throw error;
+      log(
+        `Database is not reachable yet (it may be waking up); retry ${attempt + 1}/${retries}.`,
+      );
+      await wait(delayMs);
+    }
+  }
+}
+
 export async function verifyLessonSchema(client) {
   // LIMIT 0 validates every referenced column and the join table without reading
   // user records. Check the runtime database, including when DIRECT_URL differs.
@@ -40,7 +70,9 @@ export async function prepareBuild({
   },
   verify = verifyLessonSchema,
   log = console.log,
+  wait,
 }) {
+  const retry = (operation) => withConnectionRetry(operation, { wait, log });
   await command("generate");
   if (!deploy) return;
   if (!databaseUrl) throw new Error("DATABASE_URL is required for deployment.");
@@ -50,8 +82,10 @@ export async function prepareBuild({
     const migrations = await listMigrations();
     let applied = [];
     try {
-      applied =
-        await client.$queryRaw`SELECT migration_name FROM "_prisma_migrations" WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL`;
+      applied = await retry(
+        () =>
+          client.$queryRaw`SELECT migration_name FROM "_prisma_migrations" WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL`,
+      );
     } catch (error) {
       if (error.code !== "P2010" || error.meta?.code !== "42P01") throw error;
     }
@@ -67,7 +101,7 @@ export async function prepareBuild({
   await command("migrate", "deploy");
   const runtimeClient = await createClient(databaseUrl);
   try {
-    await verify(runtimeClient);
+    await retry(() => verify(runtimeClient));
   } finally {
     await runtimeClient.$disconnect();
   }
