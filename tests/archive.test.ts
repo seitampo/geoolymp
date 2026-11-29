@@ -94,3 +94,43 @@ test("status filter parsing falls back to all; pagination clamps the page", () =
   assert.equal(paginate(many, -4).page, 1);
   assert.equal(paginate([], 1).pages, 1);
 });
+
+import { weakTopics } from "../lib/archive";
+
+const item = (id: number, status: ArchiveItem["status"], tags: string[]): ArchiveItem => ({
+  id, title: `t${id}`, description: "", type: "TEXT", maxScore: 5, tags, groupName: "A", status,
+});
+
+test("weak topics: only checked tasks count and only topics with at least one mistake are listed", () => {
+  const result = weakTopics([
+    item(1, "wrong", ["Климат"]),
+    item(2, "partial", ["Климат", "Рельеф"]),
+    item(3, "solved", ["Климат"]),
+    item(4, "solved", ["Рельеф"]),
+    item(5, "solved", ["Реки"]),
+    item(6, "not-submitted", ["Реки"]),
+    item(7, "pending", ["Реки"]),
+    item(8, "wrong", []),
+  ]);
+  assert.deepEqual(result, [
+    { tag: "Климат", mistakes: 2, attempted: 3 },
+    { tag: "Рельеф", mistakes: 1, attempted: 2 },
+  ]);
+});
+
+test("weak topics: ties are broken by the share of mistakes, spellings merge, and the list is capped", () => {
+  // «Реки»: 1 ошибка из 1; «Горы»: 1 ошибка из 3 — при равенстве числа ошибок выше доля.
+  const tied = weakTopics([
+    item(1, "wrong", ["Реки"]),
+    item(2, "wrong", ["горы"]),
+    item(3, "solved", ["Горы"]),
+    item(4, "solved", ["Горы"]),
+  ]);
+  assert.deepEqual(tied.map((t) => t.tag), ["Реки", "горы"]);
+  assert.equal(tied[1].attempted, 3, "«горы» and «Горы» are one topic");
+
+  const many = Array.from({ length: 8 }, (_, i) => item(i, "wrong", [`Тема ${i}`]));
+  assert.equal(weakTopics(many).length, 5);
+  assert.equal(weakTopics(many, 2).length, 2);
+  assert.deepEqual(weakTopics([]), []);
+});

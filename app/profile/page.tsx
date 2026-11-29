@@ -5,6 +5,7 @@ import { cardClasses } from "@/components/Card";
 import { ErrorBanner, SuccessBanner } from "@/components/ErrorBanner";
 import { TextInput } from "@/components/FormFields";
 import { Header } from "@/components/Header";
+import { loadArchive, weakTopics } from "@/lib/archive";
 import { getCurrentUser } from "@/lib/auth";
 import { getT } from "@/lib/i18n";
 import { NICKNAME_MAX } from "@/lib/nickname";
@@ -21,6 +22,13 @@ export default async function ProfilePage({
 
   const { error, ok } = await searchParams;
   const t = await getT();
+
+  // «Что западает»: видит только сам ученик. Темы берутся из тем задач, а ошибки из проверенных решений.
+  const archive = await loadArchive(user.id);
+  const weak = weakTopics(archive);
+  const hasGraded = archive.some(
+    (item) => item.status === "solved" || item.status === "partial" || item.status === "wrong",
+  );
 
   return (
     <>
@@ -41,6 +49,40 @@ export default async function ProfilePage({
           <ErrorBanner message={error} />
           <SuccessBanner message={ok} />
         </div>
+
+        <section className={`${cardClasses} mb-6`}>
+          <h2 className="font-heading text-[15px] font-semibold text-ink">
+            {t("profile.weakTitle")}
+          </h2>
+          <p className="mt-0.5 text-xs text-ink-mute">{t("profile.weakHint")}</p>
+          {weak.length > 0 ? (
+            <ul className="mt-3 divide-y divide-line/70">
+              {weak.map((topic) => (
+                <li
+                  key={topic.tag}
+                  className="flex flex-wrap items-center justify-between gap-2 py-2.5"
+                >
+                  <div className="min-w-0">
+                    <p className="font-medium text-ink">{topic.tag}</p>
+                    <p className="text-xs text-ink-mute">
+                      {t("profile.weakMistakes")} {topic.mistakes} {t("stats.of")} {topic.attempted}
+                    </p>
+                  </div>
+                  <Link
+                    className="inline-flex min-h-9 items-center text-sm font-medium text-navy hover:underline"
+                    href={`/archive?tag=${encodeURIComponent(topic.tag)}&status=retry`}
+                  >
+                    {t("profile.weakRepeat")} →
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-3 text-sm text-ink-soft">
+              {hasGraded ? t("profile.weakNone") : t("profile.weakEmpty")}
+            </p>
+          )}
+        </section>
 
         <form
           className={`${cardClasses} grid gap-4`}
