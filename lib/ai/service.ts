@@ -1,5 +1,6 @@
 import { TaskType } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { parseTaskOptions } from "@/lib/tasks";
 import { createGeminiProvider } from "./gemini";
 import {
   AiGradingError,
@@ -66,20 +67,31 @@ type GradeInput = {
     correctAnswer: string | null;
     maxScore: number;
     type: TaskType;
+    options?: string | null;
   };
   answer: string;
 };
 
-/** Проверяются только текстовые ответы; выбор вариантов и карту проверяет точная автопроверка. */
-export function isAiGradable(type: TaskType) {
-  return type === TaskType.TEXT;
+/**
+ * ИИ проверяет текстовые ответы, а также тесты с вариантами, у которых нет ключа (иначе их
+ * пришлось бы целиком проверять учителю). Тесты с ключом проверяет точная автопроверка.
+ */
+export function isChoiceWithoutKey(task: { type: TaskType; correctAnswer: string | null }) {
+  return (
+    (task.type === TaskType.SINGLE_CHOICE || task.type === TaskType.MULTIPLE_CHOICE) &&
+    !task.correctAnswer?.trim()
+  );
+}
+
+export function isAiGradable(task: { type: TaskType; correctAnswer: string | null }) {
+  return task.type === TaskType.TEXT || isChoiceWithoutKey(task);
 }
 
 export async function tryAiGrade(
   input: GradeInput,
   provider: GradingProvider = getProvider(),
 ): Promise<AiGrade | null> {
-  if (!aiGradingEnabled() || !isAiGradable(input.task.type)) {
+  if (!aiGradingEnabled() || !isAiGradable(input.task)) {
     return null;
   }
   const answer = input.answer.trim();
@@ -112,11 +124,16 @@ export async function tryAiGrade(
     await prisma.aiUsage.create({ data: { teacherId: input.teacherId } });
 
     const reference = input.task.correctAnswer?.trim() || null;
+    const options = parseTaskOptions(input.task.options ?? null);
     const result = await provider.grade({
       task: input.task.description,
       reference,
       answer,
       maxScore: input.task.maxScore,
+      choice:
+        isChoiceWithoutKey(input.task) && options.length > 0
+          ? { options, multiple: input.task.type === TaskType.MULTIPLE_CHOICE }
+          : undefined,
     });
 
     if (!isTrustworthy(result)) {

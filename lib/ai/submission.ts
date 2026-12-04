@@ -28,7 +28,7 @@ export async function aiGradeSubmission(submissionId: number): Promise<void> {
         task: { include: { group: { select: { teacherId: true } } } },
       },
     });
-    if (!submission || submission.review || !isAiGradable(submission.task.type)) {
+    if (!submission || submission.review || !isAiGradable(submission.task)) {
       return;
     }
 
@@ -39,6 +39,7 @@ export async function aiGradeSubmission(submissionId: number): Promise<void> {
         correctAnswer: submission.task.correctAnswer,
         maxScore: submission.task.maxScore,
         type: submission.task.type,
+        options: submission.task.options,
       },
       answer: submission.answer,
     });

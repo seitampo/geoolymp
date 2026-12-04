@@ -30,7 +30,7 @@ export async function aiGradeAttempt(attemptId: number): Promise<void> {
     (answer) =>
       answer.isCorrect === null &&
       !answer.aiScored &&
-      isAiGradable(answer.task.type) &&
+      isAiGradable(answer.task) &&
       answer.answer.trim() !== "",
   );
   if (targets.length === 0) {
@@ -49,6 +49,7 @@ export async function aiGradeAttempt(attemptId: number): Promise<void> {
             correctAnswer: answer.task.correctAnswer,
             maxScore: answer.task.maxScore,
             type: answer.task.type,
+            options: answer.task.options,
           },
           answer: answer.answer,
         });

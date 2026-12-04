@@ -353,3 +353,32 @@ test("the error log carries Google's reason but never the API key", async () => 
   });
 });
 
+
+import { isAiGradable } from "../lib/ai/service";
+
+test("AI grades text answers and choice tests without a key, but not tests that have a key", () => {
+  assert.equal(isAiGradable({ type: "TEXT", correctAnswer: null }), true);
+  assert.equal(isAiGradable({ type: "SINGLE_CHOICE", correctAnswer: null }), true);
+  assert.equal(isAiGradable({ type: "MULTIPLE_CHOICE", correctAnswer: "  " }), true);
+  assert.equal(isAiGradable({ type: "SINGLE_CHOICE", correctAnswer: "B" }), false);
+  assert.equal(isAiGradable({ type: "IMAGE_UPLOAD", correctAnswer: null }), false);
+  assert.equal(isAiGradable({ type: "MAP_POINT", correctAnswer: null }), false);
+});
+
+test("choice prompt asks the model to solve the test itself and lists the options", () => {
+  const choice: GradingRequest = {
+    task: "Какая река длиннейшая в Казахстане?",
+    reference: null,
+    answer: "B",
+    maxScore: 1,
+    choice: { options: ["A) Урал", "B) Иртыш"], multiple: false },
+  };
+  const system = buildSystemPrompt(choice);
+  assert.match(system, /реши вопрос сам/);
+  assert.match(system, /confidence low/);
+  assert.doesNotMatch(system, /Эталонный ответ/);
+  assert.match(buildUserPrompt(choice), /B\) Иртыш/);
+
+  const multiple = buildSystemPrompt({ ...choice, choice: { options: ["A", "B"], multiple: true } });
+  assert.match(multiple, /несколько/);
+});
