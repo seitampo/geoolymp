@@ -156,7 +156,7 @@ export async function POST(
   // показываем то, что уже есть (оценку ИИ или учителя).
   if (
     oldSubmission &&
-    isAiGradable(task.type) &&
+    isAiGradable(task) &&
     isSameAnswer(answer, oldSubmission.answer) &&
     !(file instanceof File && file.size > 0)
   ) {
@@ -234,7 +234,7 @@ export async function POST(
   // ИИ-проверка текстовых ответов идёт в фоне уже после сохранения: ученик не ждёт модель и может
   // сразу перейти к следующей задаче, а оценка появится на странице, когда будет готова.
   // Если ИИ выключен, не уверен или сбоит, ничего не меняется: ответ ждёт учителя, как раньше.
-  const wantsAi = !autoReview && isAiGradable(task.type) && aiGradingEnabled();
+  const wantsAi = !autoReview && isAiGradable(task) && aiGradingEnabled();
 
   // Если ученик отправляет ответ повторно, старая проверка больше не актуальна.
   const savedSubmission = await prisma.$transaction(async (transaction) => {
